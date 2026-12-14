@@ -1,0 +1,678 @@
+#!/usr/bin/env python3
+"""Reproducible distributed-workload benchmark for serialization and queueing.
+
+Compares:
+1. Serialization: compact canonical JSON vs. length-prefixed binary framing
+   (struct.pack + UTF-8) over N deterministic seeded TaskEnvelope messages.
+2. Queueing & backpressure: unbounded queue.Queue vs. bounded queue.Queue(maxsize)
+   under a deterministic bursty producer and fixed-rate consumer.
+
+Uses Python 3.9+ standard library only (zero external dependencies).
+"""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import asdict, dataclass
+import json
+import platform
+import queue
+import random
+import struct
+import sys
+import threading
+import time
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+
+BINARY_MAGIC = b"GC"
+BINARY_VERSION = 1
+_FRAME_LEN_STRUCT = struct.Struct("!I")
+_HEADER_STRUCT = struct.Struct("!2sBBBBQ")
+_STR_LEN_STRUCT = struct.Struct("!H")
+
+_TENANTS = ("tenant-alpha", "tenant-beta", "tenant-gamma", "tenant-delta")
+_OPERATIONS = (
+    "hash_verify",
+    "shard_rebalance",
+    "index_compact",
+    "audit_flush",
+    "token_rotate",
+)
+
+
+@dataclass(frozen=True)
+class TaskEnvelope:
+    """Synthetic distributed task envelope used across serialization & queue tests."""
+
+    task_id: str
+    tenant: str
+    operation: str
+    priority: int
+    created_ns: int
+    payload: str
+    retries: int
+    trace_flags: int
+
+
+@dataclass(frozen=True)
+class SerializationFormatResult:
+    """Measured serialization metrics for a single wire format."""
+
+    format_name: str
+    message_count: int
+    total_wire_bytes: int
+    mean_wire_bytes: float
+    encode_elapsed_s: float
+    decode_elapsed_s: float
+    encode_throughput_msgs_per_s: float
+    decode_throughput_msgs_per_s: float
+    encode_p50_us: float
+    encode_p95_us: float
+    encode_p99_us: float
+    decode_p50_us: float
+    decode_p95_us: float
+    decode_p99_us: float
+
+
+@dataclass(frozen=True)
+class SerializationComparison:
+    """Comparison summary between JSON and length-prefixed binary framing."""
+
+    json_result: SerializationFormatResult
+    binary_result: SerializationFormatResult
+    wire_bytes_saved: int
+    wire_size_reduction_pct: float
+
+
+@dataclass(frozen=True)
+class QueueModeResult:
+    """Measured queueing and backpressure metrics for a single queue policy."""
+
+    mode: str
+    maxsize: int
+    submitted_count: int
+    completed_count: int
+    shed_count: int
+    shed_rate_pct: float
+    max_queue_depth: int
+    bounded_invariant_held: bool
+    elapsed_s: float
+    throughput_completed_per_s: float
+    queue_p50_us: float
+    queue_p95_us: float
+    queue_p99_us: float
+
+
+@dataclass(frozen=True)
+class QueueComparison:
+    """Comparison summary between unbounded and bounded queueing policies."""
+
+    unbounded: QueueModeResult
+    bounded: QueueModeResult
+    burst_count: int
+    consumer_service_us: float
+    inter_burst_pause_ms: float
+
+
+def percentile(sorted_values: Sequence[float], pct: float) -> float:
+    """Compute a linear-interpolated percentile from an already-sorted sequence."""
+    if not sorted_values:
+        return 0.0
+    if len(sorted_values) == 1:
+        return float(sorted_values[0])
+    rank = (len(sorted_values) - 1) * (pct / 100.0)
+    low = int(rank)
+    high = min(low + 1, len(sorted_values) - 1)
+    fraction = rank - low
+    return float(sorted_values[low] + (sorted_values[high] - sorted_values[low]) * fraction)
+
+
+def generate_envelopes(count: int, seed: int) -> List[TaskEnvelope]:
+    """Generate a deterministic list of synthetic TaskEnvelope instances."""
+    if count <= 0:
+        raise ValueError(f"count must be positive, got {count}")
+
+    rng = random.Random(seed)
+    base_ns = 1_765_700_000_000_000_000
+    alphabet = "abcdefghijklmnopqrstuvwxyz0123456789-_"
+    envelopes: List[TaskEnvelope] = []
+
+    for idx in range(count):
+        payload_len = rng.randint(64, 224)
+        payload = "".join(rng.choice(alphabet) for _ in range(payload_len))
+        suffix = f"{rng.getrandbits(32):08x}"
+        envelopes.append(
+            TaskEnvelope(
+                task_id=f"tsk-{idx:06d}-{suffix}",
+                tenant=rng.choice(_TENANTS),
+                operation=rng.choice(_OPERATIONS),
+                priority=rng.randint(0, 3),
+                created_ns=base_ns + idx * 1_000_000 + rng.randint(0, 999_999),
+                payload=payload,
+                retries=rng.randint(0, 5),
+                trace_flags=rng.randint(0, 255),
+            )
+        )
+    return envelopes
+
+
+def encode_json(envelope: TaskEnvelope) -> bytes:
+    """Serialize a TaskEnvelope as compact canonical UTF-8 JSON."""
+    return json.dumps(asdict(envelope), separators=(",", ":"), sort_keys=True).encode("utf-8")
+
+
+def decode_json(raw: bytes) -> TaskEnvelope:
+    """Deserialize a TaskEnvelope from compact UTF-8 JSON bytes."""
+    obj = json.loads(raw.decode("utf-8"))
+    return TaskEnvelope(
+        task_id=str(obj["task_id"]),
+        tenant=str(obj["tenant"]),
+        operation=str(obj["operation"]),
+        priority=int(obj["priority"]),
+        created_ns=int(obj["created_ns"]),
+        payload=str(obj["payload"]),
+        retries=int(obj["retries"]),
+        trace_flags=int(obj["trace_flags"]),
+    )
+
+
+def _pack_utf8(value: str, field_name: str) -> bytes:
+    encoded = value.encode("utf-8")
+    if len(encoded) > 0xFFFF:
+        raise ValueError(f"{field_name} exceeds uint16 UTF-8 length limit: {len(encoded)}")
+    return _STR_LEN_STRUCT.pack(len(encoded)) + encoded
+
+
+def _unpack_utf8(buf: memoryview, offset: int, field_name: str) -> Tuple[str, int]:
+    if offset + _STR_LEN_STRUCT.size > len(buf):
+        raise ValueError(f"Truncated length prefix for {field_name}")
+    (length,) = _STR_LEN_STRUCT.unpack_from(buf, offset)
+    offset += _STR_LEN_STRUCT.size
+    if offset + length > len(buf):
+        raise ValueError(f"Truncated payload bytes for {field_name}")
+    text = bytes(buf[offset : offset + length]).decode("utf-8")
+    return text, offset + length
+
+
+def encode_binary(envelope: TaskEnvelope) -> bytes:
+    """Serialize a TaskEnvelope using length-prefixed binary framing.
+
+    Wire layout:
+      [4B uint32 frame_len]
+      [2B magic "GC"][1B version=1][1B priority][1B retries][1B trace_flags][8B uint64 created_ns]
+      [2B len + UTF-8 task_id][2B len + UTF-8 tenant][2B len + UTF-8 operation][2B len + UTF-8 payload]
+    """
+    if not (0 <= envelope.priority <= 255):
+        raise ValueError(f"priority out of uint8 range: {envelope.priority}")
+    if not (0 <= envelope.retries <= 255):
+        raise ValueError(f"retries out of uint8 range: {envelope.retries}")
+    if not (0 <= envelope.trace_flags <= 255):
+        raise ValueError(f"trace_flags out of uint8 range: {envelope.trace_flags}")
+    if envelope.created_ns < 0:
+        raise ValueError(f"created_ns must be non-negative: {envelope.created_ns}")
+
+    body = b"".join(
+        (
+            _HEADER_STRUCT.pack(
+                BINARY_MAGIC,
+                BINARY_VERSION,
+                envelope.priority,
+                envelope.retries,
+                envelope.trace_flags,
+                envelope.created_ns,
+            ),
+            _pack_utf8(envelope.task_id, "task_id"),
+            _pack_utf8(envelope.tenant, "tenant"),
+            _pack_utf8(envelope.operation, "operation"),
+            _pack_utf8(envelope.payload, "payload"),
+        )
+    )
+    return _FRAME_LEN_STRUCT.pack(len(body)) + body
+
+
+def decode_binary(frame: bytes) -> TaskEnvelope:
+    """Deserialize a TaskEnvelope from a length-prefixed binary frame."""
+    if len(frame) < _FRAME_LEN_STRUCT.size:
+        raise ValueError("Truncated binary frame: missing outer length prefix")
+
+    (body_len,) = _FRAME_LEN_STRUCT.unpack_from(frame, 0)
+    expected_total = _FRAME_LEN_STRUCT.size + body_len
+    if len(frame) != expected_total:
+        raise ValueError(
+            f"Frame length mismatch: header declares {expected_total} bytes, got {len(frame)}"
+        )
+
+    body = memoryview(frame)[_FRAME_LEN_STRUCT.size :]
+    if len(body) < _HEADER_STRUCT.size:
+        raise ValueError("Truncated binary frame: missing fixed header")
+
+    magic, version, priority, retries, trace_flags, created_ns = _HEADER_STRUCT.unpack_from(
+        body, 0
+    )
+    if magic != BINARY_MAGIC:
+        raise ValueError(f"Invalid frame magic: {magic!r}")
+    if version != BINARY_VERSION:
+        raise ValueError(f"Unsupported frame version: {version}")
+
+    offset = _HEADER_STRUCT.size
+    task_id, offset = _unpack_utf8(body, offset, "task_id")
+    tenant, offset = _unpack_utf8(body, offset, "tenant")
+    operation, offset = _unpack_utf8(body, offset, "operation")
+    payload, offset = _unpack_utf8(body, offset, "payload")
+
+    if offset != len(body):
+        raise ValueError(f"Unexpected trailing bytes in binary frame: {len(body) - offset}")
+
+    return TaskEnvelope(
+        task_id=task_id,
+        tenant=tenant,
+        operation=operation,
+        priority=priority,
+        created_ns=created_ns,
+        payload=payload,
+        retries=retries,
+        trace_flags=trace_flags,
+    )
+
+
+def _benchmark_single_format(
+    format_name: str,
+    envelopes: Sequence[TaskEnvelope],
+    encoder: Any,
+    decoder: Any,
+) -> SerializationFormatResult:
+    encoded_frames: List[bytes] = []
+    encode_latencies_us: List[float] = []
+    decode_latencies_us: List[float] = []
+
+    enc_total_start = time.perf_counter_ns()
+    for env in envelopes:
+        t0 = time.perf_counter_ns()
+        raw = encoder(env)
+        t1 = time.perf_counter_ns()
+        encoded_frames.append(raw)
+        encode_latencies_us.append((t1 - t0) / 1_000.0)
+    enc_total_end = time.perf_counter_ns()
+
+    dec_total_start = time.perf_counter_ns()
+    for idx, raw in enumerate(encoded_frames):
+        t0 = time.perf_counter_ns()
+        decoded = decoder(raw)
+        t1 = time.perf_counter_ns()
+        if decoded != envelopes[idx]:
+            raise AssertionError(
+                f"{format_name} round-trip mismatch at index {idx}: {decoded!r} != {envelopes[idx]!r}"
+            )
+        decode_latencies_us.append((t1 - t0) / 1_000.0)
+    dec_total_end = time.perf_counter_ns()
+
+    count = len(envelopes)
+    total_wire_bytes = sum(len(frame) for frame in encoded_frames)
+    encode_elapsed_s = max((enc_total_end - enc_total_start) / 1_000_000_000.0, 1e-9)
+    decode_elapsed_s = max((dec_total_end - dec_total_start) / 1_000_000_000.0, 1e-9)
+
+    encode_sorted = sorted(encode_latencies_us)
+    decode_sorted = sorted(decode_latencies_us)
+
+    return SerializationFormatResult(
+        format_name=format_name,
+        message_count=count,
+        total_wire_bytes=total_wire_bytes,
+        mean_wire_bytes=total_wire_bytes / count,
+        encode_elapsed_s=encode_elapsed_s,
+        decode_elapsed_s=decode_elapsed_s,
+        encode_throughput_msgs_per_s=count / encode_elapsed_s,
+        decode_throughput_msgs_per_s=count / decode_elapsed_s,
+        encode_p50_us=percentile(encode_sorted, 50.0),
+        encode_p95_us=percentile(encode_sorted, 95.0),
+        encode_p99_us=percentile(encode_sorted, 99.0),
+        decode_p50_us=percentile(decode_sorted, 50.0),
+        decode_p95_us=percentile(decode_sorted, 95.0),
+        decode_p99_us=percentile(decode_sorted, 99.0),
+    )
+
+
+def run_serialization_benchmark(envelopes: Sequence[TaskEnvelope]) -> SerializationComparison:
+    """Benchmark JSON vs. length-prefixed binary framing over the same envelopes."""
+    if not envelopes:
+        raise ValueError("envelopes must not be empty")
+
+    json_res = _benchmark_single_format("json", envelopes, encode_json, decode_json)
+    bin_res = _benchmark_single_format("binary_framed", envelopes, encode_binary, decode_binary)
+
+    bytes_saved = json_res.total_wire_bytes - bin_res.total_wire_bytes
+    reduction_pct = (bytes_saved / json_res.total_wire_bytes) * 100.0
+
+    return SerializationComparison(
+        json_result=json_res,
+        binary_result=bin_res,
+        wire_bytes_saved=bytes_saved,
+        wire_size_reduction_pct=reduction_pct,
+    )
+
+
+def _build_burst_schedule(count: int, seed: int) -> List[int]:
+    """Build a deterministic sequence of burst sizes summing to count."""
+    rng = random.Random(seed ^ 0x517CC1B7)
+    min_burst = min(48, count)
+    max_burst = min(96, count)
+    remaining = count
+    bursts: List[int] = []
+    while remaining > 0:
+        if remaining <= max_burst:
+            bursts.append(remaining)
+            break
+        size = rng.randint(min_burst, max_burst)
+        bursts.append(size)
+        remaining -= size
+    return bursts
+
+
+def _run_single_queue_mode(
+    mode: str,
+    maxsize: int,
+    frames: Sequence[bytes],
+    burst_schedule: Sequence[int],
+    consumer_service_s: float,
+    inter_burst_pause_s: float,
+) -> QueueModeResult:
+    """Execute one bursty-producer / fixed-rate-consumer queue experiment."""
+    q: queue.Queue[Optional[Tuple[int, bytes]]] = queue.Queue(maxsize=maxsize)
+    latencies_us: List[float] = []
+    completed_count = 0
+    shed_count = 0
+    max_queue_depth = 0
+    depth_lock = threading.Lock()
+    current_depth = 0
+    worker_errors: List[BaseException] = []
+
+    def consumer() -> None:
+        nonlocal completed_count, current_depth
+        try:
+            while True:
+                item = q.get()
+                if item is None:
+                    q.task_done()
+                    break
+                enqueued_ns, _ = item
+                dequeued_ns = time.perf_counter_ns()
+                with depth_lock:
+                    current_depth = max(0, current_depth - 1)
+                latencies_us.append((dequeued_ns - enqueued_ns) / 1_000.0)
+                if consumer_service_s > 0:
+                    time.sleep(consumer_service_s)
+                completed_count += 1
+                q.task_done()
+        except BaseException as exc:  # pragma: no cover - surfaced to caller
+            worker_errors.append(exc)
+
+    consumer_thread = threading.Thread(target=consumer, name=f"gc04-consumer-{mode}", daemon=True)
+    start_ns = time.perf_counter_ns()
+    consumer_thread.start()
+
+    frame_idx = 0
+    for burst_idx, burst_size in enumerate(burst_schedule):
+        for _ in range(burst_size):
+            payload = frames[frame_idx]
+            frame_idx += 1
+            enqueued_ns = time.perf_counter_ns()
+            try:
+                q.put_nowait((enqueued_ns, payload))
+            except queue.Full:
+                shed_count += 1
+            else:
+                with depth_lock:
+                    current_depth += 1
+                    observed = max(current_depth, q.qsize())
+                    if observed > max_queue_depth:
+                        max_queue_depth = observed
+        if burst_idx + 1 < len(burst_schedule) and inter_burst_pause_s > 0:
+            time.sleep(inter_burst_pause_s)
+
+    # Sentinel put blocks until space is available in bounded mode so all accepted work drains.
+    q.put(None, block=True)
+    q.join()
+    consumer_thread.join(timeout=10.0)
+    end_ns = time.perf_counter_ns()
+
+    if worker_errors:
+        raise RuntimeError(f"Consumer worker failed in {mode} mode: {worker_errors[0]}")
+    if consumer_thread.is_alive():
+        raise RuntimeError(f"Consumer thread failed to exit cleanly in {mode} mode")
+
+    submitted_count = len(frames)
+    if completed_count + shed_count != submitted_count:
+        raise AssertionError(
+            f"Conservation invariant violated: completed ({completed_count}) + shed ({shed_count}) != {submitted_count}"
+        )
+
+    bounded_ok = True if maxsize == 0 else (max_queue_depth <= maxsize)
+    elapsed_s = max((end_ns - start_ns) / 1_000_000_000.0, 1e-9)
+    sorted_lat = sorted(latencies_us)
+
+    return QueueModeResult(
+        mode=mode,
+        maxsize=maxsize,
+        submitted_count=submitted_count,
+        completed_count=completed_count,
+        shed_count=shed_count,
+        shed_rate_pct=(shed_count / submitted_count) * 100.0,
+        max_queue_depth=max_queue_depth,
+        bounded_invariant_held=bounded_ok,
+        elapsed_s=elapsed_s,
+        throughput_completed_per_s=completed_count / elapsed_s,
+        queue_p50_us=percentile(sorted_lat, 50.0),
+        queue_p95_us=percentile(sorted_lat, 95.0),
+        queue_p99_us=percentile(sorted_lat, 99.0),
+    )
+
+
+def run_queue_benchmark(
+    frames: Sequence[bytes],
+    seed: int,
+    maxsize: int = 64,
+    consumer_service_s: float = 0.00015,
+    inter_burst_pause_s: float = 0.003,
+) -> QueueComparison:
+    """Compare unbounded vs. bounded queueing under bursty load."""
+    if not frames:
+        raise ValueError("frames must not be empty")
+    if maxsize <= 0:
+        raise ValueError(f"maxsize must be positive, got {maxsize}")
+
+    burst_schedule = _build_burst_schedule(len(frames), seed)
+
+    unbounded_res = _run_single_queue_mode(
+        mode="unbounded",
+        maxsize=0,
+        frames=frames,
+        burst_schedule=burst_schedule,
+        consumer_service_s=consumer_service_s,
+        inter_burst_pause_s=inter_burst_pause_s,
+    )
+    bounded_res = _run_single_queue_mode(
+        mode="bounded",
+        maxsize=maxsize,
+        frames=frames,
+        burst_schedule=burst_schedule,
+        consumer_service_s=consumer_service_s,
+        inter_burst_pause_s=inter_burst_pause_s,
+    )
+
+    return QueueComparison(
+        unbounded=unbounded_res,
+        bounded=bounded_res,
+        burst_count=len(burst_schedule),
+        consumer_service_us=consumer_service_s * 1_000_000.0,
+        inter_burst_pause_ms=inter_burst_pause_s * 1_000.0,
+    )
+
+
+def run_benchmark(count: int = 2000, seed: int = 20261214, maxsize: int = 64) -> Dict[str, Any]:
+    """Run the full serialization and queueing benchmark suite and return structured results."""
+    envelopes = generate_envelopes(count=count, seed=seed)
+    serialization = run_serialization_benchmark(envelopes)
+    binary_frames = [encode_binary(env) for env in envelopes]
+    queueing = run_queue_benchmark(frames=binary_frames, seed=seed, maxsize=maxsize)
+
+    return {
+        "metadata": {
+            "count": count,
+            "seed": seed,
+            "bounded_maxsize": maxsize,
+            "python_version": platform.python_version(),
+            "platform": platform.platform(),
+        },
+        "serialization": {
+            "json": asdict(serialization.json_result),
+            "binary_framed": asdict(serialization.binary_result),
+            "wire_bytes_saved": serialization.wire_bytes_saved,
+            "wire_size_reduction_pct": round(serialization.wire_size_reduction_pct, 2),
+        },
+        "queueing": {
+            "burst_count": queueing.burst_count,
+            "consumer_service_us": queueing.consumer_service_us,
+            "inter_burst_pause_ms": queueing.inter_burst_pause_ms,
+            "unbounded": asdict(queueing.unbounded),
+            "bounded": asdict(queueing.bounded),
+        },
+    }
+
+
+def format_markdown(results: Dict[str, Any]) -> str:
+    """Render benchmark results as concise Markdown tables."""
+    meta = results["metadata"]
+    ser = results["serialization"]
+    j = ser["json"]
+    b = ser["binary_framed"]
+    q_meta = results["queueing"]
+    qu = q_meta["unbounded"]
+    qb = q_meta["bounded"]
+
+    lines = [
+        "# GC-04 Distributed Workload Benchmark Results",
+        "",
+        (
+            f"- **Count:** {meta['count']} envelopes | **Seed:** `{meta['seed']}` | "
+            f"**Bounded `maxsize`:** {meta['bounded_maxsize']} | **Python:** {meta['python_version']}"
+        ),
+        "",
+        "## 1. Serialization Comparison (JSON vs. Length-Prefixed Binary Framing)",
+        "",
+        "| Metric | Compact JSON | Binary Framed | Delta |",
+        "| --- | ---: | ---: | ---: |",
+        (
+            f"| Total Wire Bytes | {j['total_wire_bytes']:,} B | {b['total_wire_bytes']:,} B | "
+            f"-{ser['wire_bytes_saved']:,} B ({ser['wire_size_reduction_pct']:.2f}%) |"
+        ),
+        (
+            f"| Mean Payload Bytes | {j['mean_wire_bytes']:.2f} B | {b['mean_wire_bytes']:.2f} B | "
+            f"-{j['mean_wire_bytes'] - b['mean_wire_bytes']:.2f} B |"
+        ),
+        (
+            f"| Encode Throughput | {j['encode_throughput_msgs_per_s']:,.1f} msg/s | "
+            f"{b['encode_throughput_msgs_per_s']:,.1f} msg/s | "
+            f"{b['encode_throughput_msgs_per_s'] / j['encode_throughput_msgs_per_s']:.2f}x |"
+        ),
+        (
+            f"| Decode Throughput | {j['decode_throughput_msgs_per_s']:,.1f} msg/s | "
+            f"{b['decode_throughput_msgs_per_s']:,.1f} msg/s | "
+            f"{b['decode_throughput_msgs_per_s'] / j['decode_throughput_msgs_per_s']:.2f}x |"
+        ),
+        (
+            f"| Encode Latency p50 / p95 / p99 (us) | "
+            f"{j['encode_p50_us']:.2f} / {j['encode_p95_us']:.2f} / {j['encode_p99_us']:.2f} | "
+            f"{b['encode_p50_us']:.2f} / {b['encode_p95_us']:.2f} / {b['encode_p99_us']:.2f} | - |"
+        ),
+        (
+            f"| Decode Latency p50 / p95 / p99 (us) | "
+            f"{j['decode_p50_us']:.2f} / {j['decode_p95_us']:.2f} / {j['decode_p99_us']:.2f} | "
+            f"{b['decode_p50_us']:.2f} / {b['decode_p95_us']:.2f} / {b['decode_p99_us']:.2f} | - |"
+        ),
+        "",
+        "## 2. Queueing & Backpressure Comparison (Unbounded vs. Bounded `queue.Queue`)",
+        "",
+        (
+            f"- **Bursts:** {q_meta['burst_count']} | "
+            f"**Consumer service target:** {q_meta['consumer_service_us']:.0f} us/msg | "
+            f"**Inter-burst pause:** {q_meta['inter_burst_pause_ms']:.1f} ms"
+        ),
+        "",
+        "| Metric | Unbounded (`maxsize=0`) | Bounded (`maxsize=" + str(meta["bounded_maxsize"]) + "`) |",
+        "| --- | ---: | ---: |",
+        f"| Submitted | {qu['submitted_count']:,} | {qb['submitted_count']:,} |",
+        f"| Completed | {qu['completed_count']:,} | {qb['completed_count']:,} |",
+        (
+            f"| Shed (Dropped) | {qu['shed_count']:,} ({qu['shed_rate_pct']:.2f}%) | "
+            f"{qb['shed_count']:,} ({qb['shed_rate_pct']:.2f}%) |"
+        ),
+        f"| Max Queue Depth | {qu['max_queue_depth']:,} | {qb['max_queue_depth']:,} |",
+        (
+            f"| Bounded Invariant Held | {qu['bounded_invariant_held']} | "
+            f"{qb['bounded_invariant_held']} |"
+        ),
+        (
+            f"| Completed Throughput | {qu['throughput_completed_per_s']:,.1f} msg/s | "
+            f"{qb['throughput_completed_per_s']:,.1f} msg/s |"
+        ),
+        (
+            f"| Queueing Latency p50 / p95 / p99 (us) | "
+            f"{qu['queue_p50_us']:.1f} / {qu['queue_p95_us']:.1f} / {qu['queue_p99_us']:.1f} | "
+            f"{qb['queue_p50_us']:.1f} / {qb['queue_p95_us']:.1f} / {qb['queue_p99_us']:.1f} |"
+        ),
+        f"| Total Run Elapsed | {qu['elapsed_s']:.4f} s | {qb['elapsed_s']:.4f} s |",
+    ]
+    return "\n".join(lines)
+
+
+def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
+    """Parse CLI arguments."""
+    parser = argparse.ArgumentParser(
+        description="GC-04 distributed workload serialization & queueing benchmark."
+    )
+    parser.add_argument(
+        "--count",
+        type=int,
+        default=2000,
+        help="Number of synthetic task envelopes to generate (default: 2000).",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=20261214,
+        help="Deterministic PRNG seed (default: 20261214).",
+    )
+    parser.add_argument(
+        "--maxsize",
+        type=int,
+        default=64,
+        help="Bounded queue capacity maxsize (default: 64).",
+    )
+    output_group = parser.add_mutually_exclusive_group()
+    output_group.add_argument(
+        "--json",
+        action="store_true",
+        help="Output benchmark results as JSON.",
+    )
+    output_group.add_argument(
+        "--markdown",
+        action="store_true",
+        help="Output benchmark results as Markdown (default).",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """CLI entry point."""
+    args = parse_args(argv)
+    results = run_benchmark(count=args.count, seed=args.seed, maxsize=args.maxsize)
+    if args.json:
+        print(json.dumps(results, indent=2))
+    else:
+        print(format_markdown(results))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
