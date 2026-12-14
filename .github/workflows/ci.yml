@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  unittest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run GC-01 Cryptography tests & RFC/NIST vector harness
+        run: |
+          python3 -m unittest discover -s tools/crypto-toolkit -p "test_*.py" -v
+          python3 tools/crypto-toolkit/test_vector_harness.py
+
+      - name: Run GC-02 CTF Automation & Forensic Parser tests
+        run: python3 -m unittest discover -s tools/ctf-automation -p "test_*.py" -v
+
+      - name: Run GC-03 AI Security tests
+        run: |
+          python3 -m unittest discover -s ai-security/llm-security -p "test_*.py" -v
+          python3 -m unittest discover -s ai-security/mcp-security -p "test_*.py" -v
