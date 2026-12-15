@@ -24,6 +24,7 @@ jobs:
           python3 tools/crypto-toolkit/test_vector_harness.py
           python3 -m unittest discover -s cryptography/modern -p "test_*.py" -v
           python3 cryptography/modern/transcript_binding_poc.py
+          python3 -m unittest discover -s cryptography/classical -p "test_*.py" -v
           python3 -m unittest discover -s cryptography/cryptanalysis -p "test_*.py" -v
 
       - name: Run GC-02 CTF Automation & Forensic Parser tests
@@ -38,4 +39,6 @@ jobs:
           python3 -m unittest discover -s ai-security/agent-security -p "test_*.py" -v
 
       - name: Run GC-04 Engineering & Systems tests
-        run: python3 -m unittest discover -s engineering/distributed-systems -p "test_*.py" -v
+        run: |
+          python3 -m unittest discover -s engineering/distributed-systems -p "test_*.py" -v
+          python3 -m unittest discover -s engineering/algorithms -p "test_*.py" -v
