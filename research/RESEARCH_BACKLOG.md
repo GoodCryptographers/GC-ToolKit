@@ -8,7 +8,7 @@
 ## GC-02 CTF & Offensive Security
 - [x] Create reusable local challenge-note templates. (`tools/ctf-automation/challenge_scaffold.py`)
 - [x] Develop safe parsers for common forensic artifacts. (`tools/ctf-automation/forensic_parser.py`)
-- [ ] Practice web and binary challenge classes in authorized environments.
+- [x] Practice web and binary challenge classes in authorized environments. (`tools/security-labs/`)
 
 ## GC-03 AI Security
 - [x] Create an evaluation matrix for prompt-injection defenses. (`ai-security/llm-security/prompt_injection_eval.py`)

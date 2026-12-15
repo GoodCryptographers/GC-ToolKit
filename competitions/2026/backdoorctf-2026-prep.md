@@ -1,27 +1,60 @@
 # BackdoorCTF 2026 — Preparation Checklist
 
+**Last Verified:** `2026-12-15T10:25:00Z` (`2026-12-15 15:55 IST / Asia/Kolkata`)  
+**Countdown at Verification:** `4d 1h 35m` until kickoff
+
 ## Event Summary
-- **Event:** BackdoorCTF 2026
+- **Event:** BackdoorCTF 2026 (organized by InfoSecIITR, IIT Roorkee)
 - **Track:** CTF / Cryptography (GC-01 Cryptography, GC-02 CTF & Offensive Security)
 - **Start (UTC):** `2026-12-19T12:00:00Z`
+- **Start (IST / `Asia/Kolkata`):** `2026-12-19 17:30:00 IST`
 - **End (UTC):** `2026-12-20T12:00:00Z` (24 hours)
+- **End (IST / `Asia/Kolkata`):** `2026-12-20 17:30:00 IST`
 - **Format:** Jeopardy (Online)
-- **Access / Weight:** Open (CTFtime weight: 77.38)
+- **Access / Weight:** Open (CTFtime weight: `77.38`)
 - **CTFtime URL:** https://ctftime.org/event/3472/
-- **Official Organizer URL:** https://backdoor.infoseciitr.in/
-- **Participation Mode:** Team (verify team size cap and prize/write-up eligibility rules during registration)
+- **Official Registration & Competition Portal:** https://backdoor.infoseciitr.in/
+- **Participation Mode:** Team (two divisions: **Open Division** [LLM-assisted, default] and **Human-Led Division** [Low-LLM, opt-in during registration])
 
 ## 1. Eligibility, Registration & Rules
-- [ ] Confirm open international eligibility, team-size constraints, and any prize-verification write-up requirements on the official BackdoorCTF portal.
-- [ ] Register team account and link CTFtime profile prior to `2026-12-19T11:00:00Z`.
-- [ ] Review official rules covering scope, dynamic instances, rate limits, flag format, and permitted tooling/AI usage.
-- [ ] Confirm write-up embargo window and submission requirements (some high-weight events require timely write-ups for top placements).
-- [ ] Update `registration_status` and `eligibility_checked` in `competitions/COMPETITION_TRACKER.csv`.
+- [ ] Register individual account(s) on https://backdoor.infoseciitr.in/, then create a team or join an existing team using the invite code prior to `2026-12-19T11:00:00Z` (`16:30 IST`).
+- [ ] Explicitly choose the target division during registration:
+  - **Open Division:** LLM-assisted (default).
+  - **Human-Led Division:** Low-LLM usage (opt-in required during registration; separate prize pool & special category bonuses such as Pwn/Rev achievements).
+- [ ] Confirm team-size caps, prize-verification write-up requirements, and CTFtime team linking (`GoodCryptographers`).
+- [ ] Join the official BackdoorCTF Discord linked on https://backdoor.infoseciitr.in/ and review official rules (no DoS/infrastructure attacks, dynamic instance rules, rate limits, flag format).
+- [ ] Confirm write-up embargo window and submission requirements (high-weight events often require timely write-ups for prize/placement verification).
+- [ ] Update `registration_status` and `eligibility_checked` in `competitions/COMPETITION_TRACKER.csv` after manual registration completes.
 
-## 2. Local Workspace & Operational Hygiene
-- [ ] Create local gitignored event directory at `private/backdoorctf-2026/` for challenge attachments, pcaps, binaries, and live solver scripts.
+## 2. Local Workspace, Operational Hygiene & Ready-to-Run Commands
+Pre-scaffolded local starter directory (strictly gitignored under `private/competitions/`):
+- `private/competitions/backdoorctf-2026/starter-crypto/`
+
+Ready-to-run `GC-ToolKit` commands (run from repository root `GC-ToolKit/`):
+
+```bash
+# 1. Verify private/ and embargoed/ remain strictly gitignored
+git status --ignored
+
+# 2. Pre-flight check of offline NIST/RFC crypto test vectors
+python3 tools/crypto-toolkit/test_vector_harness.py
+python3 tools/crypto-toolkit/test_vector_harness.py --primitive sha256 --json
+
+# 3. Scaffold a new local challenge workspace inside gitignored private/competitions/
+python3 tools/ctf-automation/challenge_scaffold.py \
+  --event backdoorctf-2026 \
+  --challenge <category>-<slug> \
+  --category <category> \
+  --output-dir private/competitions
+
+# 4. Run safe read-only forensic triage on downloaded challenge files (magic bytes, hashes, strings, Zip Slip check)
+python3 tools/ctf-automation/forensic_parser.py \
+  private/competitions/backdoorctf-2026/<challenge>/artifacts/<artifact-file>
+```
+
+Checklist:
 - [ ] Confirm `private/` and `embargoed/` remain strictly gitignored (`git status --ignored`).
-- [ ] Keep all flags, instance endpoints, credentials, and raw challenge sources out of tracked git directories during the event.
+- [ ] Keep all flags, instance endpoints, credentials, and raw challenge sources inside `private/competitions/backdoorctf-2026/` during the event.
 
 ## 3. Cryptography Readiness Checklist (Primary Track)
 - [ ] Verify local Python 3 environment with standard cryptanalysis libraries (`pycryptodome`, `sympy`, `gmpy2`, `z3-solver`) and optional SageMath availability in a dedicated local venv (outside git).

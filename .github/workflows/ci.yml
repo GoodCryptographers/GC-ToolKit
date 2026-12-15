@@ -26,7 +26,9 @@ jobs:
           python3 cryptography/modern/transcript_binding_poc.py
 
       - name: Run GC-02 CTF Automation & Forensic Parser tests
-        run: python3 -m unittest discover -s tools/ctf-automation -p "test_*.py" -v
+        run: |
+          python3 -m unittest discover -s tools/ctf-automation -p "test_*.py" -v
+          python3 -m unittest discover -s tools/security-labs -p "test_*.py" -v
 
       - name: Run GC-03 AI Security tests
         run: |
