@@ -1,7 +1,7 @@
 # BSides Algiers 2026 — Preparation Checklist
 
-**Last Verified:** `2026-12-15T10:25:00Z` (`2026-12-15 15:55 IST / Asia/Kolkata`)  
-**Countdown at Verification:** `2d 8h 35m` until kickoff
+**Last Verified:** `2026-12-15T10:37:32Z` (`2026-12-15 16:07 IST / Asia/Kolkata`)  
+**Registration Status:** `Registered` (`eligibility_checked = Yes` for `GoodCryptographers`)
 
 ## Event Summary
 - **Event:** BSides Algiers 2026 (8th Edition)
@@ -17,12 +17,12 @@
 - **Participation Mode:** Team (up to **5 members** per team; solo play also allowed)
 
 ## 1. Eligibility & Registration
-- [ ] Confirm open international online eligibility (onsite ESI Algiers track has local/Algerian eligibility and verification rules).
-- [ ] Register individual player accounts on the official Shellmates / BSides Algiers 2026 CTF portal linked from https://shellmates.club/ or https://ctftime.org/event/3475/.
-- [ ] First teammate creates the team to generate a **unique team token**, then shares the token with teammates (max 5 members) to join the same team.
+- [x] Confirm open international online eligibility (onsite ESI Algiers track has local/Algerian eligibility and verification rules).
+- [x] Register team `GoodCryptographers` on the official Shellmates / BSides Algiers 2026 CTF portal.
+- [ ] Verify all active teammates have joined via the unique team token (max 5 members).
 - [ ] Verify CTFtime team profile (`GoodCryptographers`) is linked and active before `2026-12-17T18:00:00Z` (`23:30 IST`).
 - [ ] Join the official event announcement channel (Discord / portal announcements) for infrastructure updates and hints.
-- [ ] Update `registration_status` and `eligibility_checked` in `competitions/COMPETITION_TRACKER.csv` after manual registration completes.
+- [x] Update `registration_status` (`Registered`) and `eligibility_checked` (`Yes`) in `competitions/COMPETITION_TRACKER.csv`.
 
 ## 2. Rules, Scope & Publication Policy
 - [ ] **Strict No-AI Policy:** BSides Algiers rules explicitly **prohibit any Artificial Intelligence tools** (e.g., ChatGPT, Claude, Gemini, DeepSeek, automated agents, or AI-assisted coding/debugging extensions) for solving challenges. Ensure all live challenge work is strictly human-authored.

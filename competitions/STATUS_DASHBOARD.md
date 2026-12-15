@@ -1,10 +1,10 @@
 # GoodCryptographers — Competition Status Dashboard
 
-**Snapshot Timestamp:** `2026-12-15T10:25:00Z` (`2026-12-15 15:55:00 IST / Asia/Kolkata`)  
+**Snapshot Timestamp:** `2026-12-15T10:37:32Z` (`2026-12-15 16:07:32 IST / Asia/Kolkata`)  
 **Source of Truth:** [`competitions/COMPETITION_TRACKER.csv`](COMPETITION_TRACKER.csv) & [`competitions/SCORECARD.md`](SCORECARD.md)
 
 > [!NOTE]
-> All `registration_status` (`Not started`) and `eligibility_checked` (`No`) values below reflect the verified state in `COMPETITION_TRACKER.csv`. No registrations or placements are claimed until manually completed and verified.
+> `BSides Algiers 2026` and `BackdoorCTF 2026` are confirmed `Registered` (`eligibility_checked = Yes`) for `GoodCryptographers`; the remaining 7 events remain `Not started` / `No`. Per `docs/90_DAY_PLAN.md`, registrations are not counted as competition entries or placements in `SCORECARD.md`.
 
 ## Scorecard Summary (`competitions/SCORECARD.md`)
 
@@ -25,8 +25,8 @@
 
 | # | Event | Track | Start (UTC) | Start (IST / `Asia/Kolkata`) | End (UTC) | End (IST / `Asia/Kolkata`) | Duration | Countdown (from `2026-12-15 10:25Z`) | Weight | Reg Status | Eligibility Checked | Prep Doc |
 | ---: | --- | --- | --- | --- | --- | --- | ---: | --- | ---: | --- | --- | --- |
-| 1 | **BSides Algiers 2026** | CTF | `2026-12-17T19:00:00Z` | `2026-12-18 00:30 IST` | `2026-12-19T07:00:00Z` | `2026-12-19 12:30 IST` | 36h | `2d 8h 35m` | 22.90 | Not started | No | [bsides-algiers-2026-prep.md](2026/bsides-algiers-2026-prep.md) |
-| 2 | **BackdoorCTF 2026** | CTF / Cryptography | `2026-12-19T12:00:00Z` | `2026-12-19 17:30 IST` | `2026-12-20T12:00:00Z` | `2026-12-20 17:30 IST` | 24h | `4d 1h 35m` | 77.38 | Not started | No | [backdoorctf-2026-prep.md](2026/backdoorctf-2026-prep.md) |
+| 1 | **BSides Algiers 2026** | CTF | `2026-12-17T19:00:00Z` | `2026-12-18 00:30 IST` | `2026-12-19T07:00:00Z` | `2026-12-19 12:30 IST` | 36h | `2d 8h 23m` | 22.90 | Registered | Yes | [bsides-algiers-2026-prep.md](2026/bsides-algiers-2026-prep.md) |
+| 2 | **BackdoorCTF 2026** | CTF / Cryptography | `2026-12-19T12:00:00Z` | `2026-12-19 17:30 IST` | `2026-12-20T12:00:00Z` | `2026-12-20 17:30 IST` | 24h | `4d 1h 23m` | 77.38 | Registered | Yes | [backdoorctf-2026-prep.md](2026/backdoorctf-2026-prep.md) |
 | 3 | **ASIS CTF Finals 2026** | Cryptography / CTF | `2026-12-27T14:00:00Z` | `2026-12-27 19:30 IST` | `2026-12-28T14:00:00Z` | `2026-12-28 19:30 IST` | 24h | `12d 3h 35m` | 99.38 | Not started | No | [asis-ctf-finals-2026-prep.md](2026/asis-ctf-finals-2026-prep.md) |
 | 4 | **GaianSpace Perihelion CTF 2027** | CTF | `2027-01-02T18:00:00Z` | `2027-01-02 23:30 IST` | `2027-01-03T18:00:00Z` | `2027-01-03 23:30 IST` | 24h | `18d 7h 35m` | 25.00 | Not started | No | _Pending_ |
 | 5 | **UofTCTF 2027** | CTF / Cryptography | `2027-01-09T00:00:00Z` | `2027-01-09 05:30 IST` | `2027-01-11T00:00:00Z` | `2027-01-11 05:30 IST` | 48h | `24d 13h 35m` | 50.00 | Not started | No | _Pending_ |
@@ -41,17 +41,17 @@
 
 ### Imminent December 2026 Window
 
-1. **BSides Algiers 2026** (`2d 8h 35m`)
+1. **BSides Algiers 2026** (`2d 8h 23m` — **Registered**)
    - **Links:** CTFtime https://ctftime.org/event/3475/ | Official Organizer https://shellmates.club/
    - **Format & Team Rules:** Jeopardy (Online internationally; onsite ESI Algiers track for eligible local teams). Up to **5 members** per team (solo allowed). Individual registration; first teammate creates the team and receives a unique team token.
    - **Critical Policy:** **Strict No-AI Policy** — organizer rules explicitly forbid using AI tools (LLMs, automated agents, AI coding/debugging extensions) to solve challenges.
-   - **Manual Action Needed:** Register on the official Shellmates / BSides Algiers portal before `2026-12-17T18:00:00Z` (`23:30 IST`), link `GoodCryptographers` on CTFtime, and update `COMPETITION_TRACKER.csv`.
+   - **Status & Pre-Start Check:** `GoodCryptographers` is registered (`eligibility_checked = Yes`); verify team token/CTFtime link and join portal announcements before `2026-12-17T18:00:00Z` (`23:30 IST`).
 
-2. **BackdoorCTF 2026** (`4d 1h 35m`)
+2. **BackdoorCTF 2026** (`4d 1h 23m` — **Registered**)
    - **Links:** CTFtime https://ctftime.org/event/3472/ | Official Portal https://backdoor.infoseciitr.in/
    - **Format & Divisions:** Jeopardy (Online), organized by InfoSecIITR. Register an individual account on `backdoor.infoseciitr.in`, then create or join a team with an invite code. Features two divisions: **Open Division** (LLM-assisted, default) and **Human-Led Division** (Low-LLM, opt-in at registration; separate prize pools & category bonuses).
    - **Schedule Note:** Starts 5 hours after BSides Algiers 2026 closes (`2026-12-19T07:00:00Z` / `12:30 IST` -> `2026-12-19T12:00:00Z` / `17:30 IST`).
-   - **Manual Action Needed:** Register on `https://backdoor.infoseciitr.in/`, select Open vs. Human-Led division intentionally, join Discord from the portal, and update `COMPETITION_TRACKER.csv`.
+   - **Status & Pre-Start Check:** `GoodCryptographers` is registered (`eligibility_checked = Yes`); confirm target division (Open vs. Human-Led) and Discord invite before `2026-12-19T11:00:00Z` (`16:30 IST`).
 
 3. **ASIS CTF Finals 2026** (`12d 3h 35m`)
    - **Links:** CTFtime https://ctftime.org/event/3062/ | Official Portal https://asisctf.com/

@@ -1,7 +1,7 @@
 # BackdoorCTF 2026 — Preparation Checklist
 
-**Last Verified:** `2026-12-15T10:25:00Z` (`2026-12-15 15:55 IST / Asia/Kolkata`)  
-**Countdown at Verification:** `4d 1h 35m` until kickoff
+**Last Verified:** `2026-12-15T10:37:32Z` (`2026-12-15 16:07 IST / Asia/Kolkata`)  
+**Registration Status:** `Registered` (`eligibility_checked = Yes` for `GoodCryptographers`)
 
 ## Event Summary
 - **Event:** BackdoorCTF 2026 (organized by InfoSecIITR, IIT Roorkee)
@@ -17,14 +17,14 @@
 - **Participation Mode:** Team (two divisions: **Open Division** [LLM-assisted, default] and **Human-Led Division** [Low-LLM, opt-in during registration])
 
 ## 1. Eligibility, Registration & Rules
-- [ ] Register individual account(s) on https://backdoor.infoseciitr.in/, then create a team or join an existing team using the invite code prior to `2026-12-19T11:00:00Z` (`16:30 IST`).
-- [ ] Explicitly choose the target division during registration:
+- [x] Register `GoodCryptographers` on https://backdoor.infoseciitr.in/ (`registration_status = Registered`, `eligibility_checked = Yes`).
+- [ ] Confirm selected target division and teammate invite-code joins prior to `2026-12-19T11:00:00Z` (`16:30 IST`):
   - **Open Division:** LLM-assisted (default).
   - **Human-Led Division:** Low-LLM usage (opt-in required during registration; separate prize pool & special category bonuses such as Pwn/Rev achievements).
 - [ ] Confirm team-size caps, prize-verification write-up requirements, and CTFtime team linking (`GoodCryptographers`).
 - [ ] Join the official BackdoorCTF Discord linked on https://backdoor.infoseciitr.in/ and review official rules (no DoS/infrastructure attacks, dynamic instance rules, rate limits, flag format).
 - [ ] Confirm write-up embargo window and submission requirements (high-weight events often require timely write-ups for prize/placement verification).
-- [ ] Update `registration_status` and `eligibility_checked` in `competitions/COMPETITION_TRACKER.csv` after manual registration completes.
+- [x] Update `registration_status` (`Registered`) and `eligibility_checked` (`Yes`) in `competitions/COMPETITION_TRACKER.csv`.
 
 ## 2. Local Workspace, Operational Hygiene & Ready-to-Run Commands
 Pre-scaffolded local starter directory (strictly gitignored under `private/competitions/`):
