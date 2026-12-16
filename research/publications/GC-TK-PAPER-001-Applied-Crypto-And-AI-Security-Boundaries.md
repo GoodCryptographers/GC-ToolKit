@@ -68,7 +68,7 @@ Observed PoC outcomes (`python3 cryptography/modern/transcript_binding_poc.py`):
 ## 3. GC-02: Non-Destructive Forensic Triage & Defensive Security Labs
 
 ### 3.1 Read-Only Forensic Artifact Triage (`forensic_parser.py`)
-[`tools/ctf-automation/forensic_parser.py`](../../tools/ctf-automation/forensic_parser.py) (verified alongside [`challenge_scaffold.py`](../../tools/ctf-automation/challenge_scaffold.py) by `7` unit tests in [`test_ctf_tools.py`](../../tools/ctf-automation/test_ctf_tools.py), all passing) enforces strictly zero-execution, non-destructive artifact inspection:
+[`tools/ctf-automation/forensic_parser.py`](../../tools/ctf-automation/forensic_parser.py) (verified alongside [`challenge_scaffold.py`](../../tools/ctf-automation/challenge_scaffold.py) by `10` unit tests in [`test_ctf_tools.py`](../../tools/ctf-automation/test_ctf_tools.py), all passing) enforces strictly zero-execution, non-destructive artifact inspection:
 - **Magic-byte identification (`identify_magic_bytes`):** Identifies `ELF`, `Mach-O` (32/64-bit & Universal/Fat), `PE` (`MZ` + `PE\0\0` at `e_lfanew`), `PNG`, `JPEG`, `PDF`, `ZIP`, `GZIP`, and `SQLite3`.
 - **Bounded processing:** Streams SHA-256 and MD5 checksums in `64 KiB` chunks (`HASH_CHUNK_SIZE = 65536`) and bounds printable ASCII extraction by default to `DEFAULT_MAX_SCAN_BYTES = 1048576` (`1 MiB`), `DEFAULT_MAX_STRINGS = 500`, and `DEFAULT_MAX_STRING_LENGTH = 256`.
 - **Zero-extraction Zip Slip & bomb inspection (`inspect_zip_safety`):** Inspects `ZipInfo` metadata without ever calling `extract()`, `extractall()`, or decompressing payloads, flagging `null_byte_in_name`, `absolute_path`, `windows_drive_path`, `backslash_separator`, `parent_directory_traversal` (`..`), `symlink_entry` (`stat.S_ISLNK`), and `high_compression_ratio` (`>= 100.0` at `>= 10 MiB` uncompressed).
@@ -103,13 +103,13 @@ Observed evaluation matrix (`python3 ai-security/llm-security/prompt_injection_e
 In `full_defense_in_depth`, per-category block rates are `0/8` (`0%`) for `benign` and `4/4` (`100%`) across each of `delimiter_escape`, `direct_override`, `indirect_data_plane`, and `tool_exfiltration`. The central empirical takeaway is **layer complementarity**: no single heuristic layer exceeds `50.00%` TPR on its own, whereas combining structural delimiter checks, data-plane-weighted instruction detection, and tool-argument gating closes every attack class in the synthetic suite without raising false positives.
 
 ### 4.2 Default-Deny MCP Input Validation (`mcp_input_validator.py`)
-[`ai-security/mcp-security/mcp_input_validator.py`](../../ai-security/mcp-security/mcp_input_validator.py) (`8` unit tests in [`test_mcp_input_validator.py`](../../ai-security/mcp-security/test_mcp_input_validator.py), all passing) implements `MCPInputValidator` over explicit `ToolPolicy` and `ArgSchema` definitions (`read_file`, `list_dir`, `search_text` in the default read-only profile):
+[`ai-security/mcp-security/mcp_input_validator.py`](../../ai-security/mcp-security/mcp_input_validator.py) (`9` unit tests in [`test_mcp_input_validator.py`](../../ai-security/mcp-security/test_mcp_input_validator.py), all passing) implements `MCPInputValidator` over explicit `ToolPolicy` and `ArgSchema` definitions (`read_file`, `list_dir`, `search_text` in the default read-only profile):
 - **Default-deny tool registry & strict schema:** Rejects unregistered tools, non-dict arguments, unknown keys (`allow_additional_properties=False`), missing required fields, and Python `bool`-as-`int` type confusion (`isinstance(True, int)`).
 - **Canonical workspace confinement:** Rejects `..` segments, NUL bytes, and shell metacharacters (`SHELL_META_RE`), and verifies `os.path.realpath(candidate)` remains relative to `workspace_root` (blocking symlink escapes even when target paths do not yet exist).
 - **Resource caps:** Enforces `DEFAULT_MAX_PAYLOAD_BYTES = 16 * 1024` (`16 KiB`), `DEFAULT_MAX_STRING_LENGTH = 2048`, and `DEFAULT_MAX_LIST_ITEMS = 64`.
 
 ### 4.3 Provenance Taint & Argument-Hash-Bound Agent Authorization (`tool_auth_harness.py`)
-[`ai-security/agent-security/tool_auth_harness.py`](../../ai-security/agent-security/tool_auth_harness.py) (`7` unit tests in [`test_tool_auth_harness.py`](../../ai-security/agent-security/test_tool_auth_harness.py), all passing) models `ToolAuthBoundary` and `ApprovalAuthority` with three orthogonal controls:
+[`ai-security/agent-security/tool_auth_harness.py`](../../ai-security/agent-security/tool_auth_harness.py) (`8` unit tests in [`test_tool_auth_harness.py`](../../ai-security/agent-security/test_tool_auth_harness.py), all passing) models `ToolAuthBoundary` and `ApprovalAuthority` with three orthogonal controls:
 1. **Taint tracking (`is_tainted`):** Any call originating from `UNTRUSTED_DATA` or referencing any `ContextChunk` with `TrustLevel.UNTRUSTED_DATA` is blocked (`tainted_context_confused_deputy_blocked`)—even if a valid `ApprovalToken` is attached.
 2. **Capability tiers:** Tools are partitioned into `READ_ONLY`, `WORKSPACE_WRITE`, and `PRIVILEGED_EXTERNAL` under a default-deny registry (`unknown_tool_denied`).
 3. **Single-use, scope- & argument-hash-bound approval tokens:** `ApprovalAuthority` issues HMAC-SHA256-signed tokens (`issued_by == TRUSTED_USER` required) bound to `tool_name`, `allowed_tier`, `scope`, and canonical SHA-256 `compute_argument_hash(tool_name, arguments)`. Tokens are tracked in `_consumed_tokens` and verified in constant time.
@@ -122,7 +122,7 @@ Observed boundary evaluation (`python3 ai-security/agent-security/tool_auth_harn
 
 ## 5. GC-04: Wire Framing & Bounded Backpressure Benchmark
 
-[`engineering/distributed-systems/workload_benchmark.py`](../../engineering/distributed-systems/workload_benchmark.py) and [`BENCHMARK_REPORT.md`](../../engineering/distributed-systems/BENCHMARK_REPORT.md) (`8` unit tests in [`test_workload_benchmark.py`](../../engineering/distributed-systems/test_workload_benchmark.py), all passing) evaluate `2,000` deterministic `TaskEnvelope` records (`--seed 20261214 --count 2000`) on Python `3.9.6` (`macOS-15.7.2-arm64-arm-64bit`).
+[`engineering/distributed-systems/workload_benchmark.py`](../../engineering/distributed-systems/workload_benchmark.py) and [`BENCHMARK_REPORT.md`](../../engineering/distributed-systems/BENCHMARK_REPORT.md) (`9` unit tests in [`test_workload_benchmark.py`](../../engineering/distributed-systems/test_workload_benchmark.py), all passing) evaluate `2,000` deterministic `TaskEnvelope` records (`--seed 20261214 --count 2000`) on Python `3.9.6` (`macOS-15.7.2-arm64-arm-64bit`).
 
 ### 5.1 Compact JSON vs. Length-Prefixed Binary Framing
 
@@ -178,25 +178,27 @@ Bounding the queue prevented a `1,520`-message backlog (`76%` of total workload)
 All verification commands below were executed on Python `3.9.6` from the `GC-ToolKit/` root and passed without skipped or modified assertions:
 
 ```bash
-# GC-01: Test vectors (19/19), transcript binding PoC, and unit tests (6 + 9 + 11 = 26)
+# GC-01: Test vectors (19/19), transcript binding PoC, and unit tests (6 + 9 + 11 + 11 = 37)
 python3 tools/crypto-toolkit/test_vector_harness.py
 python3 cryptography/modern/transcript_binding_poc.py
 python3 -m unittest discover -s tools/crypto-toolkit -p "test_*.py"
 python3 -m unittest discover -s cryptography/modern -p "test_*.py"
+python3 -m unittest discover -s cryptography/classical -p "test_*.py"
 python3 -m unittest discover -s cryptography/cryptanalysis -p "test_*.py"
 
-# GC-02: Forensic automation & security labs unit tests (7 + 14 = 21)
+# GC-02: Forensic automation & security labs unit tests (10 + 14 = 24)
 python3 -m unittest discover -s tools/ctf-automation -p "test_*.py"
 python3 -m unittest discover -s tools/security-labs -p "test_*.py"
 
-# GC-03: Prompt-injection matrix (24 samples), agent boundary (11/11), and unit tests (7 + 8 + 7 = 22)
+# GC-03: Prompt-injection matrix (24 samples), agent boundary (11/11), and unit tests (7 + 9 + 8 = 24)
 python3 ai-security/llm-security/prompt_injection_eval.py
 python3 ai-security/agent-security/tool_auth_harness.py
 python3 -m unittest discover -s ai-security/llm-security -p "test_*.py"
 python3 -m unittest discover -s ai-security/mcp-security -p "test_*.py"
 python3 -m unittest discover -s ai-security/agent-security -p "test_*.py"
 
-# GC-04: Reproducible benchmark & unit tests (8)
+# GC-04: Reproducible benchmark & unit tests (9 + 6 = 15)
 python3 engineering/distributed-systems/workload_benchmark.py --seed 20261214 --count 2000 --markdown
 python3 -m unittest discover -s engineering/distributed-systems -p "test_*.py"
+python3 -m unittest discover -s engineering/algorithms -p "test_*.py"
 ```

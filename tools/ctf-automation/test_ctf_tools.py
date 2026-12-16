@@ -197,6 +197,65 @@ class TestForensicParser(unittest.TestCase):
             self.assertTrue(payload["zip_inspection"]["safe"])
             self.assertEqual(payload["zip_inspection"]["entry_count"], 2)
 
+    def test_truncated_zip_magic_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            truncated = tmp_path / "truncated.zip"
+            truncated.write_bytes(b"PK\x03\x04\x14\x00\x00\x00corrupt-without-eocd")
+
+            report = parser.analyze_artifact(truncated)
+            self.assertEqual(report.file_type, "ZIP")
+            zi = report.zip_inspection
+            assert zi is not None
+            self.assertFalse(zi.is_zip)
+            self.assertFalse(zi.safe)
+            self.assertEqual(zi.error, "Truncated or invalid ZIP structure")
+
+            non_zip = tmp_path / "plain.txt"
+            non_zip.write_text("not a zip", encoding="utf-8")
+            plain_zi = parser.inspect_zip_safety(non_zip)
+            self.assertFalse(plain_zi.is_zip)
+            self.assertTrue(plain_zi.safe)
+            self.assertIsNone(plain_zi.error)
+
+    def test_spoofed_zero_compress_size_flagged_unsafe(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            spoofed_zip = Path(tmp) / "spoofed_zero.zip"
+            with zipfile.ZipFile(spoofed_zip, "w", compression=zipfile.ZIP_STORED) as zf:
+                zf.writestr("bomb.bin", b"A")
+
+            raw = bytearray(spoofed_zip.read_bytes())
+            cd_idx = raw.index(b"PK\x01\x02")
+            # Central Directory header offsets: compress_size @ +20 (4B), file_size @ +24 (4B)
+            struct.pack_into("<II", raw, cd_idx + 20, 0, 12 * 1024 * 1024)
+            spoofed_zip.write_bytes(bytes(raw))
+
+            report = parser.analyze_artifact(spoofed_zip)
+            zi = report.zip_inspection
+            assert zi is not None
+            self.assertTrue(zi.is_zip)
+            self.assertFalse(zi.safe)
+            findings_by_name = {f.entry_name: f.reasons for f in zi.findings}
+            self.assertIn("spoofed_zero_compressed_size", findings_by_name["bomb.bin"])
+
+    def test_aggregate_uncompressed_size_exceedance_flagged_unsafe(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            agg_zip = Path(tmp) / "aggregate_bomb.zip"
+            chunk = b"\x00" * (9 * 1024 * 1024)  # 9 MiB (< 10 MiB per-entry threshold)
+            with zipfile.ZipFile(agg_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                for idx in range(12):  # 12 * 9 MiB = 108 MiB (> 100 MiB aggregate limit)
+                    zf.writestr(f"chunk_{idx:02d}.bin", chunk)
+
+            report = parser.analyze_artifact(agg_zip)
+            zi = report.zip_inspection
+            assert zi is not None
+            self.assertTrue(zi.is_zip)
+            self.assertFalse(zi.safe)
+            self.assertEqual(zi.entry_count, 12)
+            findings_by_name = {f.entry_name: f.reasons for f in zi.findings}
+            self.assertEqual(list(findings_by_name.keys()), ["<archive>"])
+            self.assertIn("aggregate_uncompressed_size_exceeded", findings_by_name["<archive>"])
+
 
 if __name__ == "__main__":
     unittest.main()

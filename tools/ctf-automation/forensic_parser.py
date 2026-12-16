@@ -30,6 +30,7 @@ DEFAULT_MAX_STRINGS = 500
 DEFAULT_MAX_STRING_LENGTH = 256
 ZIP_BOMB_RATIO_THRESHOLD = 100.0
 ZIP_BOMB_MIN_UNCOMPRESSED_BYTES = 10 * 1024 * 1024  # 10 MiB
+ZIP_BOMB_MAX_TOTAL_UNCOMPRESSED_BYTES = 100 * 1024 * 1024  # 100 MiB
 
 MACHO_MAGICS = {
     b"\xfe\xed\xfa\xce": "Mach-O (32-bit big-endian)",
@@ -241,12 +242,20 @@ def check_zip_entry_name(entry_name: str, external_attr: int = 0) -> List[str]:
     return reasons
 
 
-def inspect_zip_safety(path: Path) -> ZipInspectionResult:
+def inspect_zip_safety(path: Path, expected_zip: bool = False) -> ZipInspectionResult:
     """Read-only inspection of ZIP entries for Zip Slip and suspicious metadata.
 
     Never calls extract(), extractall(), or reads decompressed entry payloads.
     """
     if not zipfile.is_zipfile(path):
+        if expected_zip:
+            return ZipInspectionResult(
+                is_zip=False,
+                entry_count=0,
+                safe=False,
+                findings=[],
+                error="Truncated or invalid ZIP structure",
+            )
         return ZipInspectionResult(
             is_zip=False,
             entry_count=0,
@@ -258,9 +267,15 @@ def inspect_zip_safety(path: Path) -> ZipInspectionResult:
     try:
         with zipfile.ZipFile(path, "r") as zf:
             infos = zf.infolist()
+            total_uncompressed_bytes = 0
+            total_compressed_bytes = 0
             for info in infos:
+                total_uncompressed_bytes += info.file_size
+                total_compressed_bytes += info.compress_size
                 reasons = check_zip_entry_name(info.filename, info.external_attr)
-                if (
+                if info.file_size >= ZIP_BOMB_MIN_UNCOMPRESSED_BYTES and info.compress_size == 0:
+                    reasons.append("spoofed_zero_compressed_size")
+                elif (
                     info.file_size >= ZIP_BOMB_MIN_UNCOMPRESSED_BYTES
                     and info.compress_size > 0
                     and (info.file_size / info.compress_size) >= ZIP_BOMB_RATIO_THRESHOLD
@@ -275,6 +290,15 @@ def inspect_zip_safety(path: Path) -> ZipInspectionResult:
                             uncompressed_size=info.file_size,
                         )
                     )
+            if total_uncompressed_bytes > ZIP_BOMB_MAX_TOTAL_UNCOMPRESSED_BYTES:
+                findings.append(
+                    ZipEntryFinding(
+                        entry_name="<archive>",
+                        reasons=["aggregate_uncompressed_size_exceeded"],
+                        compressed_size=total_compressed_bytes,
+                        uncompressed_size=total_uncompressed_bytes,
+                    )
+                )
             return ZipInspectionResult(
                 is_zip=True,
                 entry_count=len(infos),
@@ -318,7 +342,10 @@ def analyze_artifact(
 
     zip_inspection: Optional[ZipInspectionResult] = None
     if file_type == "ZIP" or zipfile.is_zipfile(artifact_path):
-        zip_inspection = inspect_zip_safety(artifact_path)
+        zip_inspection = inspect_zip_safety(
+            artifact_path,
+            expected_zip=(file_type == "ZIP"),
+        )
 
     return ForensicReport(
         path=str(artifact_path),

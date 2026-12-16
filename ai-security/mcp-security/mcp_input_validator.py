@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict, dataclass, field
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -23,8 +24,16 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 DEFAULT_MAX_PAYLOAD_BYTES = 16 * 1024  # 16 KiB
 DEFAULT_MAX_STRING_LENGTH = 2048
 DEFAULT_MAX_LIST_ITEMS = 64
+DEFAULT_MAX_NESTING_DEPTH = 16
+DEFAULT_MAX_CONTAINER_ITEMS = 1024
 
 SHELL_META_RE = re.compile(r"[;&|`$><\r\n\x00]|\$\(|\$\{")
+CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
+UNSAFE_CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _reject_non_finite_json(token: str) -> Any:
+    raise ValueError(f"Non-finite JSON constant {token!r} is not allowed")
 
 
 @dataclass(frozen=True)
@@ -39,6 +48,7 @@ class ArgSchema:
     allowed_values: Optional[Tuple[Any, ...]] = None
     pattern: Optional[str] = None
     forbid_shell_meta: bool = True
+    forbid_control_chars: bool = True
     max_items: int = DEFAULT_MAX_LIST_ITEMS
 
 
@@ -72,10 +82,52 @@ class MCPInputValidator:
         policies: Sequence[ToolPolicy],
         *,
         max_payload_bytes: int = DEFAULT_MAX_PAYLOAD_BYTES,
+        max_nesting_depth: int = DEFAULT_MAX_NESTING_DEPTH,
+        max_container_items: int = DEFAULT_MAX_CONTAINER_ITEMS,
     ) -> None:
         self.workspace_root = Path(workspace_root).resolve()
         self.policies: Dict[str, ToolPolicy] = {p.name: p for p in policies}
         self.max_payload_bytes = max_payload_bytes
+        self.max_nesting_depth = max_nesting_depth
+        self.max_container_items = max_container_items
+
+    def _inspect_payload_structure(self, arguments: Dict[str, Any]) -> List[str]:
+        """Verify bounded nesting depth, bounded container size, and str-only dict keys."""
+        if self.max_nesting_depth < 1:
+            return ["Payload nesting depth limit must be at least 1"]
+
+        stack: List[Tuple[Any, int, str]] = [(arguments, 1, "arguments")]
+        item_count = 0
+
+        while stack:
+            current, depth, path = stack.pop()
+            if depth > self.max_nesting_depth:
+                return [f"{path}: nesting depth {depth} exceeds maximum {self.max_nesting_depth}"]
+
+            if isinstance(current, dict):
+                item_count += len(current)
+                if item_count > self.max_container_items:
+                    return [
+                        f"Payload container item count {item_count} exceeds maximum {self.max_container_items}"
+                    ]
+                for key, val in current.items():
+                    if not isinstance(key, str):
+                        return [f"{path}: dictionary key must be str, got {type(key).__name__}"]
+                    if CONTROL_CHAR_RE.search(key):
+                        return [f"{path}: dictionary key {key!r} contains forbidden control characters"]
+                    if isinstance(val, (dict, list, tuple)):
+                        stack.append((val, depth + 1, f"{path}.{key}"))
+            elif isinstance(current, (list, tuple)):
+                item_count += len(current)
+                if item_count > self.max_container_items:
+                    return [
+                        f"Payload container item count {item_count} exceeds maximum {self.max_container_items}"
+                    ]
+                for idx, item in enumerate(current):
+                    if isinstance(item, (dict, list, tuple)):
+                        stack.append((item, depth + 1, f"{path}[{idx}]"))
+
+        return []
 
     def _validate_path(self, raw_value: str, arg_name: str, schema: ArgSchema) -> Tuple[Optional[str], List[str]]:
         violations: List[str] = []
@@ -87,6 +139,8 @@ class MCPInputValidator:
             return None, [f"{arg_name}: path contains null byte"]
         if schema.forbid_shell_meta and SHELL_META_RE.search(raw_value):
             violations.append(f"{arg_name}: path contains forbidden shell metacharacters")
+        if CONTROL_CHAR_RE.search(raw_value):
+            violations.append(f"{arg_name}: path contains forbidden control characters")
 
         # Explicitly reject '..' segments before and after canonicalization
         parts = re.split(r"[/\\]", raw_value)
@@ -105,7 +159,6 @@ class MCPInputValidator:
                 f"{arg_name}: resolved path escapes workspace root {self.workspace_root}"
             )
 
-        # Also check every existing ancestor/target symlink inside workspace_root
         if not violations:
             return str(resolved), []
         return None, violations
@@ -120,6 +173,10 @@ class MCPInputValidator:
             violations.append(f"{arg_name}: contains null byte")
         if schema.forbid_shell_meta and SHELL_META_RE.search(value):
             violations.append(f"{arg_name}: contains forbidden shell metacharacters")
+        if UNSAFE_CONTROL_CHAR_RE.search(value):
+            violations.append(f"{arg_name}: contains forbidden control characters")
+        elif schema.forbid_control_chars and CONTROL_CHAR_RE.search(value):
+            violations.append(f"{arg_name}: contains forbidden control characters")
         if schema.pattern is not None and not re.fullmatch(schema.pattern, value):
             violations.append(f"{arg_name}: does not match required pattern {schema.pattern!r}")
         if schema.allowed_values is not None and value not in schema.allowed_values:
@@ -158,6 +215,8 @@ class MCPInputValidator:
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 return None, [f"{arg_name}: expected float, got {type(value).__name__}"]
             fval = float(value)
+            if not math.isfinite(fval):
+                return None, [f"{arg_name}: float value must be finite, got {fval!r}"]
             violations = []
             if schema.min_value is not None and fval < schema.min_value:
                 violations.append(f"{arg_name}: value {fval} below minimum {schema.min_value}")
@@ -184,11 +243,18 @@ class MCPInputValidator:
 
     def validate_call(self, tool_name: str, arguments: Any) -> ValidationResult:
         """Validate a single MCP tool invocation against registered policies."""
-        if not isinstance(tool_name, str) or not tool_name:
+        if not isinstance(tool_name, str) or not tool_name or not tool_name.strip():
+            safe_tool = tool_name if isinstance(tool_name, str) else f"<{type(tool_name).__name__}>"
             return ValidationResult(
                 allowed=False,
-                tool=str(tool_name),
+                tool=safe_tool,
                 violations=["Tool name must be a non-empty string"],
+            )
+        if CONTROL_CHAR_RE.search(tool_name):
+            return ValidationResult(
+                allowed=False,
+                tool=tool_name,
+                violations=["Tool name contains forbidden control characters"],
             )
 
         policy = self.policies.get(tool_name)
@@ -206,11 +272,21 @@ class MCPInputValidator:
                 violations=[f"Tool arguments must be a JSON object/dict, got {type(arguments).__name__}"],
             )
 
+        structure_violations = self._inspect_payload_structure(arguments)
+        if structure_violations:
+            return ValidationResult(
+                allowed=False,
+                tool=tool_name,
+                violations=structure_violations,
+            )
+
         # Payload size cap check (enforce both global and per-tool limit)
         effective_cap = min(self.max_payload_bytes, policy.max_payload_bytes)
         try:
-            payload_bytes = len(json.dumps({"tool": tool_name, "arguments": arguments}).encode("utf-8"))
-        except (TypeError, ValueError) as exc:
+            payload_bytes = len(
+                json.dumps({"tool": tool_name, "arguments": arguments}, allow_nan=False).encode("utf-8")
+            )
+        except (TypeError, ValueError, RecursionError) as exc:
             return ValidationResult(
                 allowed=False,
                 tool=tool_name,
@@ -316,9 +392,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    raw_payload_bytes = len(args.payload.encode("utf-8"))
+    if raw_payload_bytes > DEFAULT_MAX_PAYLOAD_BYTES * 4:
+        print(
+            json.dumps(
+                {"allowed": False, "violations": [f"Raw payload {raw_payload_bytes} bytes exceeds CLI cap"]},
+                indent=2,
+            )
+        )
+        return 1
+
     try:
-        parsed = json.loads(args.payload)
-    except json.JSONDecodeError as exc:
+        parsed = json.loads(args.payload, parse_constant=_reject_non_finite_json)
+    except (json.JSONDecodeError, RecursionError, ValueError) as exc:
         print(json.dumps({"allowed": False, "violations": [f"Invalid JSON: {exc}"]}, indent=2))
         return 1
 
@@ -327,7 +413,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 1
 
     validator = build_default_validator(Path(args.workspace))
-    result = validator.validate_call(parsed.get("tool", ""), parsed.get("arguments"))
+    result = validator.validate_call(parsed.get("tool"), parsed.get("arguments"))
     print(json.dumps(asdict(result), indent=2))
     return 0 if result.allowed else 1
 

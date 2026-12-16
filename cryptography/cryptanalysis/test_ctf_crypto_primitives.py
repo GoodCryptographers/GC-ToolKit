@@ -271,6 +271,14 @@ class TestEcdsaNonceReuse(unittest.TestCase):
                 _SECP256K1_N, z1, 0, s1, z2, 0, s2
             )
 
+        # Degenerate zero private key d == 0 (mod n) rejected
+        s1_zero_d = (k_inv * z1) % _SECP256K1_N
+        s2_zero_d = (k_inv * z2) % _SECP256K1_N
+        with self.assertRaises(ValueError):
+            ccp.recover_ecdsa_key_from_reused_nonce(
+                _SECP256K1_N, z1, r, s1_zero_d, z2, r, s2_zero_d
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

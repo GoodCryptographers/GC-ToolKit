@@ -4,8 +4,8 @@
 Compares:
 1. Serialization: compact canonical JSON vs. length-prefixed binary framing
    (struct.pack + UTF-8) over N deterministic seeded TaskEnvelope messages.
-2. Queueing & backpressure: unbounded queue.Queue vs. bounded queue.Queue(maxsize)
-   under a deterministic bursty producer and fixed-rate consumer.
+2. Queueing & backpressure: unbounded vs. bounded single-lock Condition + deque
+   buffer under a deterministic bursty producer and fixed-rate consumer.
 
 Uses Python 3.9+ standard library only (zero external dependencies).
 """
@@ -13,10 +13,10 @@ Uses Python 3.9+ standard library only (zero external dependencies).
 from __future__ import annotations
 
 import argparse
+from collections import deque
 from dataclasses import asdict, dataclass
 import json
 import platform
-import queue
 import random
 import struct
 import sys
@@ -369,6 +369,68 @@ def _build_burst_schedule(count: int, seed: int) -> List[int]:
     return bursts
 
 
+class _BoundedBuffer:
+    """Single-lock bounded/unbounded FIFO buffer with atomic max-depth tracking."""
+
+    def __init__(self, maxsize: int = 0) -> None:
+        if maxsize < 0:
+            raise ValueError(f"maxsize must be non-negative, got {maxsize}")
+        self.maxsize = maxsize
+        self._buf: deque[Tuple[int, bytes]] = deque()
+        self._lock = threading.Lock()
+        self._not_empty = threading.Condition(self._lock)
+        self._not_full = threading.Condition(self._lock)
+        self._closed = False
+        self.max_depth = 0
+
+    def try_put(self, item: Tuple[int, bytes]) -> bool:
+        """Attempt non-blocking enqueue; return False if bounded buffer is full."""
+        with self._not_full:
+            if self._closed:
+                raise RuntimeError("Cannot enqueue onto closed buffer")
+            if self.maxsize > 0 and len(self._buf) >= self.maxsize:
+                return False
+            self._buf.append(item)
+            depth = len(self._buf)
+            if depth > self.max_depth:
+                self.max_depth = depth
+            self._not_empty.notify()
+            return True
+
+    def put_blocking(self, item: Tuple[int, bytes]) -> None:
+        """Enqueue an item, blocking if the bounded buffer is currently full."""
+        with self._not_full:
+            if self._closed:
+                raise RuntimeError("Cannot enqueue onto closed buffer")
+            while self.maxsize > 0 and len(self._buf) >= self.maxsize:
+                self._not_full.wait()
+                if self._closed:
+                    raise RuntimeError("Cannot enqueue onto closed buffer")
+            self._buf.append(item)
+            depth = len(self._buf)
+            if depth > self.max_depth:
+                self.max_depth = depth
+            self._not_empty.notify()
+
+    def get(self) -> Optional[Tuple[int, bytes]]:
+        """Dequeue the next item, or return None once closed and drained."""
+        with self._not_empty:
+            while not self._buf and not self._closed:
+                self._not_empty.wait()
+            if not self._buf:
+                return None
+            item = self._buf.popleft()
+            self._not_full.notify()
+            return item
+
+    def close(self) -> None:
+        """Mark the buffer closed and wake all waiting producers/consumers."""
+        with self._not_empty:
+            self._closed = True
+            self._not_empty.notify_all()
+            self._not_full.notify_all()
+
+
 def _run_single_queue_mode(
     mode: str,
     maxsize: int,
@@ -376,70 +438,115 @@ def _run_single_queue_mode(
     burst_schedule: Sequence[int],
     consumer_service_s: float,
     inter_burst_pause_s: float,
+    num_producers: int = 1,
+    num_consumers: int = 1,
 ) -> QueueModeResult:
     """Execute one bursty-producer / fixed-rate-consumer queue experiment."""
-    q: queue.Queue[Optional[Tuple[int, bytes]]] = queue.Queue(maxsize=maxsize)
-    latencies_us: List[float] = []
-    completed_count = 0
-    shed_count = 0
-    max_queue_depth = 0
-    depth_lock = threading.Lock()
-    current_depth = 0
-    worker_errors: List[BaseException] = []
+    if num_producers < 1:
+        raise ValueError(f"num_producers must be >= 1, got {num_producers}")
+    if num_consumers < 1:
+        raise ValueError(f"num_consumers must be >= 1, got {num_consumers}")
 
-    def consumer() -> None:
-        nonlocal completed_count, current_depth
+    buf = _BoundedBuffer(maxsize=maxsize)
+    consumer_latencies: List[List[float]] = [[] for _ in range(num_consumers)]
+    consumer_completed: List[int] = [0 for _ in range(num_consumers)]
+    producer_shed: List[int] = [0 for _ in range(num_producers)]
+    worker_errors: List[BaseException] = []
+    error_lock = threading.Lock()
+
+    def consumer(cid: int) -> None:
+        local_latencies = consumer_latencies[cid]
+        local_completed = 0
         try:
             while True:
-                item = q.get()
+                item = buf.get()
                 if item is None:
-                    q.task_done()
                     break
                 enqueued_ns, _ = item
                 dequeued_ns = time.perf_counter_ns()
-                with depth_lock:
-                    current_depth = max(0, current_depth - 1)
-                latencies_us.append((dequeued_ns - enqueued_ns) / 1_000.0)
+                local_latencies.append((dequeued_ns - enqueued_ns) / 1_000.0)
                 if consumer_service_s > 0:
                     time.sleep(consumer_service_s)
-                completed_count += 1
-                q.task_done()
+                local_completed += 1
         except BaseException as exc:  # pragma: no cover - surfaced to caller
-            worker_errors.append(exc)
+            with error_lock:
+                worker_errors.append(exc)
+        finally:
+            consumer_completed[cid] = local_completed
 
-    consumer_thread = threading.Thread(target=consumer, name=f"gc04-consumer-{mode}", daemon=True)
+    consumer_threads = [
+        threading.Thread(
+            target=consumer,
+            args=(cid,),
+            name=f"gc04-consumer-{mode}-{cid}",
+            daemon=True,
+        )
+        for cid in range(num_consumers)
+    ]
     start_ns = time.perf_counter_ns()
-    consumer_thread.start()
+    for t in consumer_threads:
+        t.start()
 
-    frame_idx = 0
-    for burst_idx, burst_size in enumerate(burst_schedule):
-        for _ in range(burst_size):
-            payload = frames[frame_idx]
-            frame_idx += 1
-            enqueued_ns = time.perf_counter_ns()
+    if num_producers == 1:
+        frame_idx = 0
+        local_shed = 0
+        for burst_idx, burst_size in enumerate(burst_schedule):
+            for _ in range(burst_size):
+                payload = frames[frame_idx]
+                frame_idx += 1
+                enqueued_ns = time.perf_counter_ns()
+                if not buf.try_put((enqueued_ns, payload)):
+                    local_shed += 1
+            if burst_idx + 1 < len(burst_schedule) and inter_burst_pause_s > 0:
+                time.sleep(inter_burst_pause_s)
+        producer_shed[0] = local_shed
+    else:
+        producer_slices = [frames[pid::num_producers] for pid in range(num_producers)]
+
+        def producer(pid: int) -> None:
+            local_shed = 0
             try:
-                q.put_nowait((enqueued_ns, payload))
-            except queue.Full:
-                shed_count += 1
-            else:
-                with depth_lock:
-                    current_depth += 1
-                    observed = max(current_depth, q.qsize())
-                    if observed > max_queue_depth:
-                        max_queue_depth = observed
-        if burst_idx + 1 < len(burst_schedule) and inter_burst_pause_s > 0:
-            time.sleep(inter_burst_pause_s)
+                for payload in producer_slices[pid]:
+                    enqueued_ns = time.perf_counter_ns()
+                    if not buf.try_put((enqueued_ns, payload)):
+                        local_shed += 1
+            except BaseException as exc:  # pragma: no cover - surfaced to caller
+                with error_lock:
+                    worker_errors.append(exc)
+            finally:
+                producer_shed[pid] = local_shed
 
-    # Sentinel put blocks until space is available in bounded mode so all accepted work drains.
-    q.put(None, block=True)
-    q.join()
-    consumer_thread.join(timeout=10.0)
+        producer_threads = [
+            threading.Thread(
+                target=producer,
+                args=(pid,),
+                name=f"gc04-producer-{mode}-{pid}",
+                daemon=True,
+            )
+            for pid in range(num_producers)
+        ]
+        for t in producer_threads:
+            t.start()
+        for t in producer_threads:
+            t.join(timeout=10.0)
+            if t.is_alive():
+                raise RuntimeError(f"Producer thread failed to exit cleanly in {mode} mode")
+
+    # Signal EOF after all producers finish so consumers drain remaining buffered items.
+    buf.close()
+    for t in consumer_threads:
+        t.join(timeout=10.0)
     end_ns = time.perf_counter_ns()
 
     if worker_errors:
-        raise RuntimeError(f"Consumer worker failed in {mode} mode: {worker_errors[0]}")
-    if consumer_thread.is_alive():
+        raise RuntimeError(f"Worker failed in {mode} mode: {worker_errors[0]}")
+    if any(t.is_alive() for t in consumer_threads):
         raise RuntimeError(f"Consumer thread failed to exit cleanly in {mode} mode")
+
+    completed_count = sum(consumer_completed)
+    shed_count = sum(producer_shed)
+    max_queue_depth = buf.max_depth
+    latencies_us = [lat for sub in consumer_latencies for lat in sub]
 
     submitted_count = len(frames)
     if completed_count + shed_count != submitted_count:
@@ -591,7 +698,7 @@ def format_markdown(results: Dict[str, Any]) -> str:
             f"{b['decode_p50_us']:.2f} / {b['decode_p95_us']:.2f} / {b['decode_p99_us']:.2f} | - |"
         ),
         "",
-        "## 2. Queueing & Backpressure Comparison (Unbounded vs. Bounded `queue.Queue`)",
+        "## 2. Queueing & Backpressure Comparison (Unbounded vs. Bounded Buffer)",
         "",
         (
             f"- **Bursts:** {q_meta['burst_count']} | "

@@ -1,7 +1,7 @@
 event,event_url,track,start_utc,end_utc,format,registration_status,eligibility_checked,team_or_individual,placement,score,writeup_url,notes
 BSides Algiers 2026,https://ctftime.org/event/3475/,CTF,2026-12-17T19:00:00Z,2026-12-19T07:00:00Z,Jeopardy (Online),Registered,Yes,Team,,,,Weight 22.90; Open; Official: https://shellmates.club/
 BackdoorCTF 2026,https://ctftime.org/event/3472/,CTF / Cryptography,2026-12-19T12:00:00Z,2026-12-20T12:00:00Z,Jeopardy (Online),Registered,Yes,Team,,,,Weight 77.38; Open; Official: https://backdoor.infoseciitr.in/
-ASIS CTF Finals 2026,https://ctftime.org/event/3062/,Cryptography / CTF,2026-12-27T14:00:00Z,2026-12-28T14:00:00Z,Jeopardy (Online),Not started,No,Team,,,,Weight 99.38; Open; Strong cryptography focus; Official: https://asisctf.com/
+ASIS CTF Finals 2026,https://ctftime.org/event/3062/,Cryptography / CTF,2026-12-27T14:00:00Z,2026-12-28T14:00:00Z,Jeopardy (Online),Not started,No,Team,,,,Weight 99.38; Invitation-only via ASIS CTF Quals 2026 (verify eligibility); Strong cryptography focus; Official: https://asisctf.com/
 GaianSpace Perihelion CTF 2027,https://ctftime.org/event/3492/,CTF,2027-01-02T18:00:00Z,2027-01-03T18:00:00Z,Jeopardy (Online),Not started,No,Team,,,,Weight 25.00; Open; Official: https://gaian.space/ctf
 UofTCTF 2027,https://ctftime.org/event/3508/,CTF / Cryptography,2027-01-09T00:00:00Z,2027-01-11T00:00:00Z,Jeopardy (Online),Not started,No,Team,,,,Weight 50.00; Open; Days 16-30 target; Official: https://ctf.uoftctf.org/
 Rawstrix CTF 2027,https://ctftime.org/event/3530/,CTF,2027-01-26T04:30:00Z,2027-01-27T04:30:00Z,Jeopardy (Online),Not started,No,Team or Individual,,,,Open; Solo or team up to 4; Official: https://rawstrix.com/ctf/

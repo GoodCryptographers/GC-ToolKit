@@ -208,8 +208,10 @@ class NaiveHandshake:
 
         downgraded = (
             wire_server_hello.selected_suite not in client_hello.offered_suites
-            or wire_server_hello.selected_suite == WEAK_SUITE
-            and STRONG_SUITE in client_hello.offered_suites
+            or (
+                wire_server_hello.selected_suite == WEAK_SUITE
+                and STRONG_SUITE in client_hello.offered_suites
+            )
         )
         return HandshakeOutcome(
             protocol="NaiveHandshake",

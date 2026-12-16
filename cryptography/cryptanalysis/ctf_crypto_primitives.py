@@ -245,7 +245,8 @@ def recover_ecdsa_key_from_reused_nonce(
 
     Raises:
         ValueError: If ``n <= 1``, ``r1 != r2``, ``r`` or ``s1`` or ``s2`` is 0
-            modulo ``n``, ``z1 == z2 (mod n)``, or modular inversion fails.
+            modulo ``n``, ``z1 == z2 (mod n)``, recovered ``k`` or ``d`` is 0
+            modulo ``n``, or modular inversion fails.
     """
     if n <= 1:
         raise ValueError(f"Curve order n must be > 1, got {n}")
@@ -275,6 +276,8 @@ def recover_ecdsa_key_from_reused_nonce(
         raise ValueError("Recovered nonce k is zero modulo n")
 
     d = ((s1_mod * k - z1_mod) * modinv(r, n)) % n
+    if d == 0:
+        raise ValueError("Recovered private key d is zero modulo n")
     if (k * s1_mod - (z1_mod + r * d)) % n != 0 or (
         k * s2_mod - (z2_mod + r * d)
     ) % n != 0:

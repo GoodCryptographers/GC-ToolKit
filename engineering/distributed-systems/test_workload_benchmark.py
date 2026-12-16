@@ -134,6 +134,28 @@ class TestBoundedQueueInvariant(unittest.TestCase):
         self.assertEqual(comparison.unbounded.shed_count, 0)
         self.assertGreater(comparison.unbounded.max_queue_depth, maxsize)
 
+    def test_tight_capacity_concurrent_stress_invariant(self) -> None:
+        envelopes = wb.generate_envelopes(count=600, seed=20261215)
+        frames = [wb.encode_binary(env) for env in envelopes]
+        queue_maxsize = 2
+
+        for run_idx in range(15):
+            with self.subTest(run_idx=run_idx):
+                res = wb._run_single_queue_mode(
+                    mode="bounded-stress",
+                    maxsize=queue_maxsize,
+                    frames=frames,
+                    burst_schedule=[len(frames)],
+                    consumer_service_s=0.0,
+                    inter_burst_pause_s=0.0,
+                    num_producers=4,
+                    num_consumers=4,
+                )
+                self.assertTrue(res.bounded_invariant_held)
+                self.assertLessEqual(res.max_queue_depth, queue_maxsize)
+                self.assertEqual(res.completed_count + res.shed_count, res.submitted_count)
+                self.assertEqual(res.submitted_count, len(frames))
+
 
 class TestCLIExecution(unittest.TestCase):
     """Verify CLI execution with --json and --markdown output modes."""

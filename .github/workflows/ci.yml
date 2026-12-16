@@ -9,14 +9,57 @@ on:
 jobs:
   unittest:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.9", "3.11"]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Guard against committed private or embargoed files
+        run: |
+          if [ -n "$(git ls-files private embargoed)" ]; then
+            echo "ERROR: private or embargoed files are tracked in git!"
+            git ls-files private embargoed
+            exit 1
+          fi
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python-version }}
+
+      - name: Verify Python future annotations and stdlib-only imports
+        run: |
+          python3 -c '
+          import ast, pathlib, sys
+          stdlib = getattr(sys, "stdlib_module_names", None) or set(
+              "abc argparse array ast base64 binascii bisect builtins codecs collections "
+              "configparser contextlib copy csv dataclasses datetime decimal difflib enum "
+              "errno fnmatch fractions functools gc glob gzip hashlib heapq hmac html http "
+              "importlib inspect io itertools json logging math mimetypes operator os pathlib "
+              "platform pprint random re secrets shlex shutil signal socket sqlite3 ssl stat "
+              "statistics string struct subprocess sys tempfile textwrap threading time "
+              "traceback types typing unicodedata unittest urllib uuid warnings weakref "
+              "xml zipfile zlib".split()
+          )
+          allowed = stdlib | set(sys.builtin_module_names)
+          files = sorted(p for p in pathlib.Path(".").rglob("*.py") if not any(part.startswith(".") for part in p.parts))
+          local_mods = {p.stem for p in files}
+          errors = []
+          for p in files:
+              tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+              if not any(isinstance(n, ast.ImportFrom) and n.module == "__future__" and any(a.name == "annotations" for a in n.names) for n in tree.body):
+                  errors.append(f"{p}: missing `from __future__ import annotations`")
+              for n in ast.walk(tree):
+                  mods = [a.name.split(".")[0] for a in n.names] if isinstance(n, ast.Import) else ([n.module.split(".")[0]] if isinstance(n, ast.ImportFrom) and n.level == 0 and n.module and n.module != "__future__" else [])
+                  for m in mods:
+                      if m not in allowed and m not in local_mods:
+                          errors.append(f"{p}: disallowed external import `{m}`")
+          if errors:
+              raise SystemExit("\n".join(errors))
+          print(f"Verified {len(files)} Python files: future annotations + stdlib-only imports OK.")
+          '
 
       - name: Run GC-01 Cryptography tests & RFC/NIST vector harness
         run: |

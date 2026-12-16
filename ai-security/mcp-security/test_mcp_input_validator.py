@@ -176,6 +176,125 @@ class TestMCPInputValidator(unittest.TestCase):
         self.assertEqual(rc_deny, 1)
         self.assertFalse(json.loads(buf_deny.getvalue())["allowed"])
 
+    def test_non_finite_floats_rejected(self) -> None:
+        score_schema = miv.ArgSchema(
+            arg_type="float", required=True, min_value=0.0, max_value=1.0
+        )
+        float_validator = miv.MCPInputValidator(
+            workspace_root=self.workspace,
+            policies=[
+                miv.ToolPolicy(
+                    name="score_item",
+                    arguments={"score": score_schema},
+                )
+            ],
+        )
+
+        ok_res = float_validator.validate_call("score_item", {"score": 0.5})
+        self.assertTrue(ok_res.allowed)
+
+        for bad_float in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(bad_float=bad_float):
+                res = float_validator.validate_call("score_item", {"score": bad_float})
+                self.assertFalse(res.allowed)
+                self.assertTrue(any("JSON-serializable" in v for v in res.violations))
+
+                clean_val, errs = float_validator._validate_arg("score", bad_float, score_schema)
+                self.assertIsNone(clean_val)
+                self.assertTrue(any("must be finite" in e for e in errs))
+
+    def test_non_string_or_control_char_tool_names_rejected(self) -> None:
+        for bad_tool in (None, 123, ["read_file"], "", "   ", "read_file\x00", "read_file\n", "read_file\x1b", "read_file\x7f"):
+            with self.subTest(bad_tool=bad_tool):
+                res = self.validator.validate_call(bad_tool, {"path": "notes.md"})  # type: ignore[arg-type]
+                self.assertFalse(res.allowed)
+                self.assertIsNone(res.sanitized_args)
+
+    def test_non_dict_arguments_and_non_str_dict_keys_rejected(self) -> None:
+        for bad_args in (None, ["notes.md"], "notes.md", 42):
+            with self.subTest(bad_args=bad_args):
+                res = self.validator.validate_call("read_file", bad_args)
+                self.assertFalse(res.allowed)
+                self.assertTrue(any("JSON object/dict" in v for v in res.violations))
+
+        for bad_key_args in (
+            {1: "notes.md"},
+            {"path": "notes.md", 2: "extra"},
+            {True: "notes.md"},
+            {"path": {1: "nested"}},
+            {"path\x00": "notes.md"},
+        ):
+            with self.subTest(bad_key_args=bad_key_args):
+                res = self.validator.validate_call("read_file", bad_key_args)
+                self.assertFalse(res.allowed)
+                self.assertTrue(
+                    any("dictionary key" in v for v in res.violations),
+                    msg=f"Unexpected violations: {res.violations}",
+                )
+
+    def test_control_characters_and_multiline_text_policy(self) -> None:
+        for bad_path in ("notes\t.md", "notes\x1b.md", "notes\x07.md", "notes\x7f.md"):
+            with self.subTest(bad_path=bad_path):
+                res = self.validator.validate_call("read_file", {"path": bad_path})
+                self.assertFalse(res.allowed)
+                self.assertTrue(any("control characters" in v for v in res.violations))
+
+        for bad_query in ("hi\tthere", "hi\x08there", "hi\x1b[31m", "hi\x7f"):
+            with self.subTest(bad_query=bad_query):
+                res = self.validator.validate_call("search_text", {"path": "subdir", "query": bad_query})
+                self.assertFalse(res.allowed)
+                self.assertTrue(any("control characters" in v for v in res.violations))
+
+        multiline_validator = miv.MCPInputValidator(
+            workspace_root=self.workspace,
+            policies=[
+                miv.ToolPolicy(
+                    name="write_note",
+                    arguments={
+                        "body": miv.ArgSchema(
+                            arg_type="str",
+                            required=True,
+                            forbid_shell_meta=False,
+                            forbid_control_chars=False,
+                        )
+                    },
+                )
+            ],
+        )
+        ok_res = multiline_validator.validate_call("write_note", {"body": "line1\n\tline2\r\n"})
+        self.assertTrue(ok_res.allowed, msg=f"Unexpected denial: {ok_res.violations}")
+
+        for unsafe_text in ("line1\x00line2", "line1\x1b[2J", "line1\x07", "line1\x7f"):
+            with self.subTest(unsafe_text=unsafe_text):
+                bad_res = multiline_validator.validate_call("write_note", {"body": unsafe_text})
+                self.assertFalse(bad_res.allowed)
+
+    def test_deeply_nested_and_cyclic_payloads_rejected(self) -> None:
+        nested: dict = {"leaf": "x"}
+        for _ in range(25):
+            nested = {"child": nested}
+
+        res_deep = self.validator.validate_call("read_file", {"path": nested})
+        self.assertFalse(res_deep.allowed)
+        self.assertTrue(any("nesting depth" in v for v in res_deep.violations))
+
+        cyclic: dict = {}
+        cyclic["self"] = cyclic
+        res_cyclic = self.validator.validate_call("read_file", {"path": cyclic})
+        self.assertFalse(res_cyclic.allowed)
+        self.assertTrue(any("nesting depth" in v for v in res_cyclic.violations))
+
+        buf_nan = io.StringIO()
+        with contextlib.redirect_stdout(buf_nan):
+            rc_nan = miv.main([
+                "--workspace",
+                str(self.workspace),
+                "--payload",
+                '{"tool": "read_file", "arguments": {"path": "notes.md", "start_line": NaN}}',
+            ])
+        self.assertEqual(rc_nan, 1)
+        self.assertFalse(json.loads(buf_nan.getvalue())["allowed"])
+
 
 if __name__ == "__main__":
     unittest.main()
