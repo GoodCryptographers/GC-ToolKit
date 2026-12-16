@@ -37,7 +37,7 @@ jobs:
               "abc argparse array ast base64 binascii bisect builtins codecs collections "
               "configparser contextlib copy csv dataclasses datetime decimal difflib enum "
               "errno fnmatch fractions functools gc glob gzip hashlib heapq hmac html http "
-              "importlib inspect io itertools json logging math mimetypes operator os pathlib "
+              "importlib inspect io ipaddress itertools json logging math mimetypes operator os pathlib "
               "platform pprint random re secrets shlex shutil signal socket sqlite3 ssl stat "
               "statistics string struct subprocess sys tempfile textwrap threading time "
               "traceback types typing unicodedata unittest urllib uuid warnings weakref "
@@ -74,6 +74,7 @@ jobs:
         run: |
           python3 -m unittest discover -s tools/ctf-automation -p "test_*.py" -v
           python3 -m unittest discover -s tools/security-labs -p "test_*.py" -v
+          python3 -m unittest discover -s tools/wireshark-tail -p "test_*.py" -v
 
       - name: Run GC-03 AI Security tests
         run: |

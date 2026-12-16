@@ -30,6 +30,7 @@ tools/
   crypto-toolkit/
   ctf-automation/
   security-labs/
+  wireshark-tail/
 writeups/
   TEMPLATE.md
 docs/
