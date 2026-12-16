@@ -247,7 +247,11 @@ def inspect_zip_safety(path: Path, expected_zip: bool = False) -> ZipInspectionR
 
     Never calls extract(), extractall(), or reads decompressed entry payloads.
     """
-    if not zipfile.is_zipfile(path):
+    zip_path = Path(path)
+    if not zip_path.is_file():
+        raise FileNotFoundError(f"Artifact does not exist or is not a regular file: {zip_path}")
+
+    if not zipfile.is_zipfile(zip_path):
         if expected_zip:
             return ZipInspectionResult(
                 is_zip=False,
@@ -265,14 +269,20 @@ def inspect_zip_safety(path: Path, expected_zip: bool = False) -> ZipInspectionR
 
     findings: List[ZipEntryFinding] = []
     try:
-        with zipfile.ZipFile(path, "r") as zf:
+        with zipfile.ZipFile(zip_path, "r") as zf:
             infos = zf.infolist()
             total_uncompressed_bytes = 0
             total_compressed_bytes = 0
             for info in infos:
                 total_uncompressed_bytes += info.file_size
                 total_compressed_bytes += info.compress_size
-                reasons = check_zip_entry_name(info.filename, info.external_attr)
+                # Check orig_filename because zipfile truncates info.filename at NUL bytes.
+                raw_name = getattr(info, "orig_filename", None) or info.filename
+                reasons = check_zip_entry_name(raw_name, info.external_attr)
+                if info.filename != raw_name:
+                    for reason in check_zip_entry_name(info.filename, info.external_attr):
+                        if reason not in reasons:
+                            reasons.append(reason)
                 if info.file_size >= ZIP_BOMB_MIN_UNCOMPRESSED_BYTES and info.compress_size == 0:
                     reasons.append("spoofed_zero_compressed_size")
                 elif (
@@ -284,7 +294,7 @@ def inspect_zip_safety(path: Path, expected_zip: bool = False) -> ZipInspectionR
                 if reasons:
                     findings.append(
                         ZipEntryFinding(
-                            entry_name=info.filename,
+                            entry_name=raw_name,
                             reasons=reasons,
                             compressed_size=info.compress_size,
                             uncompressed_size=info.file_size,

@@ -86,9 +86,14 @@ class TestEgcdAndModinv(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ccp.modinv(bad_a, bad_m)
 
-        for non_pos_m in (0, -5):
+    def test_modinv_zero_and_negative_moduli(self) -> None:
+        for non_pos_m in (0, -1, -5, -17):
             with self.assertRaises(ValueError):
                 ccp.modinv(3, non_pos_m)
+        with self.assertRaises(ValueError):
+            ccp.modinv(0, 0)
+        with self.assertRaises(ValueError):
+            ccp.modinv(0, -7)
 
 
 class TestCrtAndIntegerNthRoot(unittest.TestCase):
@@ -112,6 +117,34 @@ class TestCrtAndIntegerNthRoot(unittest.TestCase):
         with self.assertRaises(ValueError):
             ccp.crt([1], [0])
 
+    def test_crt_adversarial_moduli_and_negative_remainders(self) -> None:
+        # Non-coprime moduli rejected (2-modulus, 3-modulus, and duplicate moduli)
+        for bad_rem, bad_mod in [
+            ([1, 3], [6, 10]),
+            ([1, 2, 3], [5, 7, 15]),
+            ([1, 2], [5, 5]),
+            ([1, 2, 3], [4, 6, 9]),
+        ]:
+            with self.assertRaises(ValueError):
+                ccp.crt(bad_rem, bad_mod)
+
+        # Zero and negative moduli rejected
+        for bad_rem, bad_mod in [
+            ([1], [0]),
+            ([1], [-7]),
+            ([1, 2], [3, 0]),
+            ([1, 2], [3, -5]),
+            ([1, 2], [0, 0]),
+        ]:
+            with self.assertRaises(ValueError):
+                ccp.crt(bad_rem, bad_mod)
+
+        # Negative remainders canonicalized to [0, M)
+        x_neg, mod_neg = ccp.crt([-1, -2], [3, 5])
+        self.assertEqual((x_neg, mod_neg), (8, 15))
+        self.assertEqual(x_neg % 3, (-1) % 3)
+        self.assertEqual(x_neg % 5, (-2) % 5)
+
     def test_integer_nth_root_exact_and_inexact(self) -> None:
         self.assertEqual(ccp.integer_nth_root(0, 3), (0, True))
         self.assertEqual(ccp.integer_nth_root(1, 5), (1, True))
@@ -130,6 +163,28 @@ class TestCrtAndIntegerNthRoot(unittest.TestCase):
             ccp.integer_nth_root(-1, 3)
         with self.assertRaises(ValueError):
             ccp.integer_nth_root(16, 0)
+
+    def test_integer_nth_root_boundary_and_invalid_inputs(self) -> None:
+        self.assertEqual(ccp.integer_nth_root(8, 3), (2, True))
+        self.assertEqual(ccp.integer_nth_root(16, 4), (2, True))
+        self.assertEqual(ccp.integer_nth_root(15, 4), (1, False))
+        self.assertEqual(ccp.integer_nth_root(26, 3), (2, False))
+        self.assertEqual(ccp.integer_nth_root(27, 3), (3, True))
+
+        # Negative radicands (including even roots) and k <= 0 rejected
+        for bad_y, bad_n in [
+            (-1, 3),
+            (-1, 2),
+            (-16, 2),
+            (-16, 4),
+            (-27, 3),
+            (16, 0),
+            (16, -2),
+            (0, 0),
+            (0, -1),
+        ]:
+            with self.assertRaises(ValueError):
+                ccp.integer_nth_root(bad_y, bad_n)
 
     def test_hastad_e3_rsa_broadcast_attack(self) -> None:
         # Distinct verified 128-bit primes with p_i % 3 == 2 so gcd(phi, 3) == 1
@@ -180,6 +235,27 @@ class TestFermatFactor(unittest.TestCase):
         with self.assertRaises(ValueError):
             ccp.fermat_factor(15, max_steps=0)
 
+    def test_fermat_factor_primes_evens_squares_and_invalid(self) -> None:
+        # Squares (even and odd)
+        self.assertEqual(ccp.fermat_factor(4), (2, 2))
+        self.assertEqual(ccp.fermat_factor(9), (3, 3))
+        self.assertEqual(ccp.fermat_factor(121), (11, 11))
+
+        # Even composites
+        self.assertEqual(ccp.fermat_factor(6), (2, 3))
+        self.assertEqual(ccp.fermat_factor(100), (2, 50))
+
+        # Primes return None even when step budget reaches trivial 1 * n
+        self.assertIsNone(ccp.fermat_factor(3))
+        self.assertIsNone(ccp.fermat_factor(997, max_steps=1000))
+
+        for bad_n in (1, 0, -15):
+            with self.assertRaises(ValueError):
+                ccp.fermat_factor(bad_n)
+        for bad_steps in (0, -3):
+            with self.assertRaises(ValueError):
+                ccp.fermat_factor(15, max_steps=bad_steps)
+
 
 class TestWienerAttack(unittest.TestCase):
     def test_wiener_recovers_small_d(self) -> None:
@@ -207,6 +283,30 @@ class TestWienerAttack(unittest.TestCase):
         n = p * q
         e = 65537
         self.assertIsNone(ccp.wiener_attack(e, n))
+
+    def test_wiener_rejects_large_d_and_invalid_inputs(self) -> None:
+        p = 0xE29D4D14056267DF76963038DEAE6FD65159E8822A220CA9E886D9AF3BF1E3AB
+        q = 0x9BBF5AD84757B02D2A1356B53A3FD73FA8C8D2CF5C175FD4D451C6C22E27D4D7
+        n = p * q
+        phi = (p - 1) * (q - 1)
+
+        # Non-vulnerable large-d RSA key also returns None
+        d_large = (phi // 3) | 1
+        while math.gcd(d_large, phi) != 1:
+            d_large += 2
+        e_from_large_d = ccp.modinv(d_large, phi)
+        self.assertGreater(d_large.bit_length(), n.bit_length() // 2)
+        self.assertIsNone(ccp.wiener_attack(e_from_large_d, n))
+
+        # Non-coprime / prime-modulus / degenerate exponents return None
+        self.assertIsNone(ccp.wiener_attack(2, n))
+        self.assertIsNone(ccp.wiener_attack(n, n))
+        self.assertIsNone(ccp.wiener_attack(65537, p))
+
+        # Invalid exponent or modulus rejected
+        for bad_e, bad_n in [(1, n), (0, n), (-5, n), (65537, 3), (65537, 0), (65537, -15)]:
+            with self.assertRaises(ValueError):
+                ccp.wiener_attack(bad_e, bad_n)
 
 
 class TestEcdsaNonceReuse(unittest.TestCase):

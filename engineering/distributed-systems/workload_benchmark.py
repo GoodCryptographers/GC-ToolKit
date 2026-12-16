@@ -40,6 +40,75 @@ _OPERATIONS = (
     "token_rotate",
 )
 
+DEFAULT_COUNT = 2000
+DEFAULT_SEED = 20261214
+DEFAULT_MAXSIZE = 64
+DEFAULT_CONSUMER_SERVICE_S = 0.00015
+DEFAULT_INTER_BURST_PAUSE_S = 0.003
+
+
+@dataclass(frozen=True)
+class BenchmarkProfile:
+    """Named seeded configuration for reproducible benchmark runs."""
+
+    name: str
+    description: str
+    count: int
+    seed: int
+    maxsize: int
+    consumer_service_s: float
+    inter_burst_pause_s: float
+    num_producers: int = 1
+    num_consumers: int = 1
+
+
+PROFILES: Dict[str, BenchmarkProfile] = {
+    "balanced": BenchmarkProfile(
+        name="balanced",
+        description="Moderate burst load with ample queue capacity and steady draining.",
+        count=400,
+        seed=20261214,
+        maxsize=64,
+        consumer_service_s=0.00005,
+        inter_burst_pause_s=0.003,
+        num_producers=1,
+        num_consumers=1,
+    ),
+    "bursty_shed": BenchmarkProfile(
+        name="bursty_shed",
+        description="Rapid bursts outpacing consumer service to exercise bounded load shedding.",
+        count=400,
+        seed=20261215,
+        maxsize=16,
+        consumer_service_s=0.0002,
+        inter_burst_pause_s=0.001,
+        num_producers=1,
+        num_consumers=1,
+    ),
+    "tight_backpressure": BenchmarkProfile(
+        name="tight_backpressure",
+        description="Strict minimal queue capacity (maxsize=4) under sustained burst pressure.",
+        count=300,
+        seed=20261216,
+        maxsize=4,
+        consumer_service_s=0.00015,
+        inter_burst_pause_s=0.0005,
+        num_producers=1,
+        num_consumers=1,
+    ),
+    "high_fanout": BenchmarkProfile(
+        name="high_fanout",
+        description="Concurrent multi-producer / multi-consumer contention on a bounded queue.",
+        count=400,
+        seed=20261217,
+        maxsize=16,
+        consumer_service_s=0.00005,
+        inter_burst_pause_s=0.0,
+        num_producers=4,
+        num_consumers=4,
+    ),
+}
+
 
 @dataclass(frozen=True)
 class TaskEnvelope:
@@ -581,6 +650,8 @@ def run_queue_benchmark(
     maxsize: int = 64,
     consumer_service_s: float = 0.00015,
     inter_burst_pause_s: float = 0.003,
+    num_producers: int = 1,
+    num_consumers: int = 1,
 ) -> QueueComparison:
     """Compare unbounded vs. bounded queueing under bursty load."""
     if not frames:
@@ -597,6 +668,8 @@ def run_queue_benchmark(
         burst_schedule=burst_schedule,
         consumer_service_s=consumer_service_s,
         inter_burst_pause_s=inter_burst_pause_s,
+        num_producers=num_producers,
+        num_consumers=num_consumers,
     )
     bounded_res = _run_single_queue_mode(
         mode="bounded",
@@ -605,6 +678,8 @@ def run_queue_benchmark(
         burst_schedule=burst_schedule,
         consumer_service_s=consumer_service_s,
         inter_burst_pause_s=inter_burst_pause_s,
+        num_producers=num_producers,
+        num_consumers=num_consumers,
     )
 
     return QueueComparison(
@@ -616,21 +691,61 @@ def run_queue_benchmark(
     )
 
 
-def run_benchmark(count: int = 2000, seed: int = 20261214, maxsize: int = 64) -> Dict[str, Any]:
+def run_benchmark(
+    count: Optional[int] = None,
+    seed: Optional[int] = None,
+    maxsize: Optional[int] = None,
+    profile: Optional[str] = None,
+) -> Dict[str, Any]:
     """Run the full serialization and queueing benchmark suite and return structured results."""
-    envelopes = generate_envelopes(count=count, seed=seed)
+    if profile is not None:
+        if profile not in PROFILES:
+            valid = ", ".join(sorted(PROFILES))
+            raise ValueError(f"Unknown benchmark profile {profile!r}; expected one of: {valid}")
+        prof = PROFILES[profile]
+        eff_count = prof.count if count is None else count
+        eff_seed = prof.seed if seed is None else seed
+        eff_maxsize = prof.maxsize if maxsize is None else maxsize
+        consumer_service_s = prof.consumer_service_s
+        inter_burst_pause_s = prof.inter_burst_pause_s
+        num_producers = prof.num_producers
+        num_consumers = prof.num_consumers
+    else:
+        eff_count = DEFAULT_COUNT if count is None else count
+        eff_seed = DEFAULT_SEED if seed is None else seed
+        eff_maxsize = DEFAULT_MAXSIZE if maxsize is None else maxsize
+        consumer_service_s = DEFAULT_CONSUMER_SERVICE_S
+        inter_burst_pause_s = DEFAULT_INTER_BURST_PAUSE_S
+        num_producers = 1
+        num_consumers = 1
+
+    envelopes = generate_envelopes(count=eff_count, seed=eff_seed)
     serialization = run_serialization_benchmark(envelopes)
     binary_frames = [encode_binary(env) for env in envelopes]
-    queueing = run_queue_benchmark(frames=binary_frames, seed=seed, maxsize=maxsize)
+    queueing = run_queue_benchmark(
+        frames=binary_frames,
+        seed=eff_seed,
+        maxsize=eff_maxsize,
+        consumer_service_s=consumer_service_s,
+        inter_burst_pause_s=inter_burst_pause_s,
+        num_producers=num_producers,
+        num_consumers=num_consumers,
+    )
+
+    metadata: Dict[str, Any] = {
+        "count": eff_count,
+        "seed": eff_seed,
+        "bounded_maxsize": eff_maxsize,
+        "python_version": platform.python_version(),
+        "platform": platform.platform(),
+    }
+    if profile is not None:
+        metadata["profile"] = profile
+        metadata["num_producers"] = num_producers
+        metadata["num_consumers"] = num_consumers
 
     return {
-        "metadata": {
-            "count": count,
-            "seed": seed,
-            "bounded_maxsize": maxsize,
-            "python_version": platform.python_version(),
-            "platform": platform.platform(),
-        },
+        "metadata": metadata,
         "serialization": {
             "json": asdict(serialization.json_result),
             "binary_framed": asdict(serialization.binary_result),
@@ -657,11 +772,12 @@ def format_markdown(results: Dict[str, Any]) -> str:
     qu = q_meta["unbounded"]
     qb = q_meta["bounded"]
 
+    profile_prefix = f"**Profile:** `{meta['profile']}` | " if "profile" in meta else ""
     lines = [
         "# GC-04 Distributed Workload Benchmark Results",
         "",
         (
-            f"- **Count:** {meta['count']} envelopes | **Seed:** `{meta['seed']}` | "
+            f"- {profile_prefix}**Count:** {meta['count']} envelopes | **Seed:** `{meta['seed']}` | "
             f"**Bounded `maxsize`:** {meta['bounded_maxsize']} | **Python:** {meta['python_version']}"
         ),
         "",
@@ -739,22 +855,28 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         description="GC-04 distributed workload serialization & queueing benchmark."
     )
     parser.add_argument(
+        "--profile",
+        choices=tuple(PROFILES.keys()),
+        default=None,
+        help="Optional named workload profile (balanced, bursty_shed, tight_backpressure, high_fanout).",
+    )
+    parser.add_argument(
         "--count",
         type=int,
-        default=2000,
-        help="Number of synthetic task envelopes to generate (default: 2000).",
+        default=None,
+        help="Number of synthetic task envelopes to generate (default: 2000, or profile default).",
     )
     parser.add_argument(
         "--seed",
         type=int,
-        default=20261214,
-        help="Deterministic PRNG seed (default: 20261214).",
+        default=None,
+        help="Deterministic PRNG seed (default: 20261214, or profile default).",
     )
     parser.add_argument(
         "--maxsize",
         type=int,
-        default=64,
-        help="Bounded queue capacity maxsize (default: 64).",
+        default=None,
+        help="Bounded queue capacity maxsize (default: 64, or profile default).",
     )
     output_group = parser.add_mutually_exclusive_group()
     output_group.add_argument(
@@ -773,7 +895,12 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """CLI entry point."""
     args = parse_args(argv)
-    results = run_benchmark(count=args.count, seed=args.seed, maxsize=args.maxsize)
+    results = run_benchmark(
+        count=args.count,
+        seed=args.seed,
+        maxsize=args.maxsize,
+        profile=args.profile,
+    )
     if args.json:
         print(json.dumps(results, indent=2))
     else:

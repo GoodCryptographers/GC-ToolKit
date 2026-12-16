@@ -44,19 +44,20 @@ Do not assume the worktree is clean or wholesale-revert any file. Review diffs b
 
 ## 3. Verification baseline
 
-All focused unittest suites currently pass:
+All focused unittest suites currently pass (129 tests across 12 suites on Python 3.9.6):
 
-- Crypto toolkit: 6 tests
-- Modern cryptography: 9 tests
-- Classical cryptography: 11 tests
-- Cryptanalysis: 11 tests
-- CTF automation: 10 tests
-- Security labs: 14 tests
-- LLM security: 7 tests
-- MCP security: 13 tests
-- Agent security: 12 tests
-- Distributed systems: 9 tests
-- Algorithms: 6 tests
+- Crypto toolkit (`tools/crypto-toolkit`): 6 tests (+ 19/19 official RFC/NIST test vectors via `test_vector_harness.py`)
+- Modern cryptography (`cryptography/modern`): 9 tests (+ `transcript_binding_poc.py` demo)
+- Classical cryptography (`cryptography/classical`): 11 tests
+- Cryptanalysis (`cryptography/cryptanalysis`): 16 tests
+- CTF automation (`tools/ctf-automation`): 14 tests
+- Security labs (`tools/security-labs`): 14 tests
+- Wireshark tail (`tools/wireshark-tail`): 8 tests
+- LLM security (`ai-security/llm-security`): 7 tests
+- MCP security (`ai-security/mcp-security`): 13 tests
+- Agent security (`ai-security/agent-security`): 12 tests
+- Distributed systems (`engineering/distributed-systems`): 13 tests
+- Algorithms (`engineering/algorithms`): 6 tests
 
 The CI workflow verifies:
 
@@ -194,4 +195,10 @@ python3 -m unittest discover -s engineering/distributed-systems -p 'test_*.py' -
 
 ## 7. Resume instruction
 
-Priorities 1 & 2 (CI Python 3.9/3.11 matrix + AST stdlib/annotations guard verification, and AI/MCP boundary hardening across `mcp_input_validator.py` and `tool_auth_harness.py`) are complete with **108/108** unittest tests + **19/19** official crypto vectors passing on Python 3.9.6. Continue Priority 3–5 slices incrementally without breaking Python 3.9+ stdlib-only constraints or tracking `private/` / `embargoed/`.
+Priorities 1–4 are complete with **129/129** unittest tests across all 12 suites + **19/19** official crypto vectors (`tools/crypto-toolkit/test_vector_harness.py`) + `cryptography/modern/transcript_binding_poc.py` + **26/26** Python files passing the CI AST `from __future__ import annotations` and stdlib-only import guard on Python 3.9.6:
+
+- **Priority 1 & 2:** CI Python matrix + AST stdlib/annotations guard verification, and AI/MCP boundary hardening across `ai-security/mcp-security/mcp_input_validator.py` and `ai-security/agent-security/tool_auth_harness.py`.
+- **Priority 3:** Adversarial/boundary unit test coverage in `cryptography/cryptanalysis/test_ctf_crypto_primitives.py` (16/16 tests) and `tools/ctf-automation/test_ctf_tools.py` (14/14 tests), plus `tools/ctf-automation/forensic_parser.py` hardening (`orig_filename` inspection for NUL-byte ZIP entry names and `FileNotFoundError` check in `inspect_zip_safety`).
+- **Priority 4:** Named seeded workload profiles (`"balanced"`, `"bursty_shed"`, `"tight_backpressure"`, `"high_fanout"`) via `PROFILES` and `--profile` in `engineering/distributed-systems/workload_benchmark.py` (preserving backward-compatible default CLI output) and `engineering/distributed-systems/test_workload_benchmark.py` (13/13 tests).
+
+Continue Priority 5 incrementally without breaking Python 3.9+ stdlib-only constraints or tracking `private/` / `embargoed/`.

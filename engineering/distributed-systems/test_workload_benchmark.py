@@ -7,6 +7,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import threading
 import unittest
 
 import workload_benchmark as wb
@@ -204,6 +205,136 @@ class TestCLIExecution(unittest.TestCase):
         self.assertIn("# GC-04 Distributed Workload Benchmark Results", proc.stdout)
         self.assertIn("## 1. Serialization Comparison", proc.stdout)
         self.assertIn("## 2. Queueing & Backpressure Comparison", proc.stdout)
+        self.assertNotIn("**Profile:**", proc.stdout)
+
+    def test_cli_omitted_profile_preserves_default_metadata_shape(self) -> None:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT_PATH),
+                "--count",
+                "50",
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertNotIn("profile", payload["metadata"])
+        self.assertEqual(payload["metadata"]["seed"], wb.DEFAULT_SEED)
+        self.assertEqual(payload["metadata"]["bounded_maxsize"], wb.DEFAULT_MAXSIZE)
+
+
+class TestNamedProfiles(unittest.TestCase):
+    """Verify named seeded benchmark profiles, clean shutdown, and bounded invariants."""
+
+    EXPECTED_PROFILES = (
+        "balanced",
+        "bursty_shed",
+        "tight_backpressure",
+        "high_fanout",
+    )
+
+    def test_profiles_registry_contains_expected_names(self) -> None:
+        self.assertEqual(set(wb.PROFILES.keys()), set(self.EXPECTED_PROFILES))
+        with self.assertRaises(ValueError):
+            wb.run_benchmark(profile="nonexistent_profile")
+
+    def test_all_profiles_are_reproducible_bounded_and_clean_shutdown(self) -> None:
+        baseline_threads = threading.active_count()
+        for name in self.EXPECTED_PROFILES:
+            with self.subTest(profile=name):
+                run_a = wb.run_benchmark(profile=name)
+                run_b = wb.run_benchmark(profile=name)
+
+                self.assertEqual(run_a["metadata"]["profile"], name)
+                self.assertEqual(run_a["metadata"]["count"], run_b["metadata"]["count"])
+                self.assertEqual(run_a["metadata"]["seed"], run_b["metadata"]["seed"])
+                self.assertEqual(
+                    run_a["metadata"]["bounded_maxsize"],
+                    run_b["metadata"]["bounded_maxsize"],
+                )
+                self.assertEqual(
+                    run_a["serialization"]["json"]["total_wire_bytes"],
+                    run_b["serialization"]["json"]["total_wire_bytes"],
+                )
+                self.assertEqual(
+                    run_a["serialization"]["binary_framed"]["total_wire_bytes"],
+                    run_b["serialization"]["binary_framed"]["total_wire_bytes"],
+                )
+                self.assertEqual(
+                    run_a["queueing"]["burst_count"],
+                    run_b["queueing"]["burst_count"],
+                )
+
+                for mode_key in ("unbounded", "bounded"):
+                    mode_res = run_a["queueing"][mode_key]
+                    self.assertTrue(mode_res["bounded_invariant_held"])
+                    self.assertEqual(
+                        mode_res["completed_count"] + mode_res["shed_count"],
+                        mode_res["submitted_count"],
+                    )
+                    self.assertEqual(
+                        mode_res["submitted_count"],
+                        run_a["metadata"]["count"],
+                    )
+
+                bounded = run_a["queueing"]["bounded"]
+                self.assertLessEqual(
+                    bounded["max_queue_depth"],
+                    run_a["metadata"]["bounded_maxsize"],
+                )
+
+                if name in ("bursty_shed", "tight_backpressure"):
+                    self.assertGreater(bounded["shed_count"], 0)
+                if name == "high_fanout":
+                    self.assertEqual(run_a["metadata"]["num_producers"], 4)
+                    self.assertEqual(run_a["metadata"]["num_consumers"], 4)
+
+        self.assertEqual(threading.active_count(), baseline_threads)
+
+    def test_cli_profile_json_and_override(self) -> None:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT_PATH),
+                "--profile",
+                "tight_backpressure",
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["metadata"]["profile"], "tight_backpressure")
+        self.assertEqual(payload["metadata"]["bounded_maxsize"], 4)
+        self.assertTrue(payload["queueing"]["bounded"]["bounded_invariant_held"])
+        self.assertLessEqual(payload["queueing"]["bounded"]["max_queue_depth"], 4)
+
+        override_proc = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT_PATH),
+                "--profile",
+                "high_fanout",
+                "--count",
+                "80",
+                "--seed",
+                "12345",
+                "--markdown",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(override_proc.returncode, 0, msg=override_proc.stderr)
+        self.assertIn("**Profile:** `high_fanout`", override_proc.stdout)
+        self.assertIn("**Count:** 80 envelopes", override_proc.stdout)
+        self.assertIn("**Seed:** `12345`", override_proc.stdout)
 
 
 if __name__ == "__main__":

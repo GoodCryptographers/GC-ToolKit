@@ -256,6 +256,112 @@ class TestForensicParser(unittest.TestCase):
             self.assertEqual(list(findings_by_name.keys()), ["<archive>"])
             self.assertIn("aggregate_uncompressed_size_exceeded", findings_by_name["<archive>"])
 
+    def test_empty_and_one_byte_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+
+            empty_file = tmp_path / "empty.bin"
+            empty_file.write_bytes(b"")
+            empty_report = parser.analyze_artifact(empty_file)
+            self.assertEqual(empty_report.size_bytes, 0)
+            self.assertEqual(empty_report.file_type, "UNKNOWN")
+            self.assertEqual(empty_report.sha256, hashlib.sha256(b"").hexdigest())
+            self.assertEqual(empty_report.md5, hashlib.md5(b"").hexdigest())
+            self.assertEqual(empty_report.strings_summary.strings, [])
+            self.assertEqual(empty_report.strings_summary.scanned_bytes, 0)
+            self.assertFalse(empty_report.strings_summary.truncated)
+            self.assertIsNone(empty_report.zip_inspection)
+
+            one_byte_bin = tmp_path / "one_byte_bin.bin"
+            one_byte_bin.write_bytes(b"\x7f")
+            bin_report = parser.analyze_artifact(one_byte_bin)
+            self.assertEqual(bin_report.size_bytes, 1)
+            self.assertEqual(bin_report.file_type, "UNKNOWN")
+            self.assertEqual(bin_report.sha256, hashlib.sha256(b"\x7f").hexdigest())
+            self.assertEqual(bin_report.strings_summary.strings, [])
+            self.assertEqual(bin_report.strings_summary.scanned_bytes, 1)
+            self.assertFalse(bin_report.strings_summary.truncated)
+
+            one_byte_ascii = tmp_path / "one_byte_ascii.txt"
+            one_byte_ascii.write_bytes(b"A")
+            ascii_default = parser.analyze_artifact(one_byte_ascii)
+            self.assertEqual(ascii_default.strings_summary.strings, [])
+            ascii_min1 = parser.analyze_artifact(one_byte_ascii, min_string_length=1)
+            self.assertEqual(ascii_min1.strings_summary.strings, ["A"])
+
+    def test_elf_png_pdf_gzip_magic_headers_end_to_end(self) -> None:
+        magic_cases = [
+            ("sample.elf", b"\x7fELF", "ELF"),
+            ("sample.png", b"\x89PNG\r\n\x1a\n", "PNG"),
+            ("sample.pdf", b"%PDF-", "PDF"),
+            ("sample.gz", b"\x1f\x8b", "GZIP"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            for filename, header, expected_type in magic_cases:
+                with self.subTest(expected_type=expected_type):
+                    fpath = tmp_path / filename
+                    fpath.write_bytes(header)
+                    report = parser.analyze_artifact(fpath)
+                    self.assertEqual(report.file_type, expected_type)
+                    self.assertEqual(report.size_bytes, len(header))
+                    self.assertIsNone(report.zip_inspection)
+
+            # Near-miss truncated headers must remain UNKNOWN
+            for truncated in (b"\x7fEL", b"\x89PNG\r\n\x1a", b"%PDF", b"\x1f"):
+                detected, _ = parser.identify_magic_bytes(truncated)
+                self.assertEqual(detected, "UNKNOWN")
+
+    def test_zip_null_byte_in_entry_name_detected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            null_zip = tmp_path / "null_byte_entry.zip"
+            with zipfile.ZipFile(null_zip, "w") as zf:
+                zf.writestr("clean.txt", b"ok")
+                info_nul = zipfile.ZipInfo("placeholder_a")
+                info_nul.filename = "evil\x00.txt"
+                zf.writestr(info_nul, b"payload_a")
+
+                info_combo = zipfile.ZipInfo("placeholder_b")
+                info_combo.filename = "safe\x00/../escape.txt"
+                zf.writestr(info_combo, b"payload_b")
+
+            report = parser.analyze_artifact(null_zip)
+            self.assertEqual(report.file_type, "ZIP")
+            zi = report.zip_inspection
+            assert zi is not None
+            self.assertTrue(zi.is_zip)
+            self.assertFalse(zi.safe)
+            self.assertEqual(zi.entry_count, 3)
+
+            findings_by_name = {f.entry_name: f.reasons for f in zi.findings}
+            self.assertNotIn("clean.txt", findings_by_name)
+            self.assertIn("null_byte_in_name", findings_by_name["evil\x00.txt"])
+            self.assertIn("null_byte_in_name", findings_by_name["safe\x00/../escape.txt"])
+            self.assertIn(
+                "parent_directory_traversal",
+                findings_by_name["safe\x00/../escape.txt"],
+            )
+            self.assertEqual(list(tmp_path.iterdir()), [null_zip])
+
+    def test_missing_and_non_regular_files_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            missing = tmp_path / "does_not_exist.bin"
+
+            with self.assertRaises(FileNotFoundError):
+                parser.analyze_artifact(missing)
+            with self.assertRaises(FileNotFoundError):
+                parser.inspect_zip_safety(missing)
+            with self.assertRaises(FileNotFoundError):
+                parser.analyze_artifact(tmp_path)
+
+            err_buf = io.StringIO()
+            with contextlib.redirect_stderr(err_buf):
+                rc = parser.main([str(missing)])
+            self.assertEqual(rc, 1)
+            self.assertIn("Error:", err_buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
