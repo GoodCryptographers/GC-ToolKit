@@ -1,7 +1,7 @@
 # ASIS CTF Finals 2026 — Preparation Checklist
 
-**Last Verified:** `2026-12-15T10:25:00Z` (`2026-12-15 15:55 IST / Asia/Kolkata`)  
-**Countdown at Verification:** `12d 3h 35m` until kickoff
+**Last Verified:** `2026-12-21T07:00:47Z` (`2026-12-21 12:30:47 IST / Asia/Kolkata`)  
+**Status:** `Postponed` per CTFtime (`2026-12-20`) — original window countdown `6d 6h 59m`
 
 ## Event Summary
 - **Event:** ASIS CTF Finals 2026
@@ -17,7 +17,7 @@
 - **Participation Mode:** Team (single unified team name; dynamic scoring)
 
 > [!WARNING]
-> **Qualification / Invitation Check Required:** ASIS CTF Finals is traditionally **invitation-only** for teams that qualified via **ASIS CTF Quals 2026** (held August 29–30, 2026). Although `competitions/COMPETITION_TRACKER.csv` currently carries `Open` in its baseline notes, check https://asisctf.com/ and https://ctftime.org/event/3062/ before kickoff to confirm whether `GoodCryptographers` has a qualifying invitation/token or if an open/unranked track is offered.
+> **Postponed & Qualification / Invitation Check Required:** As of `2026-12-20`, CTFtime reports **ASIS CTF Finals 2026** as **Postponed** (originally scheduled `2026-12-27T14:00:00Z` – `2026-12-28T14:00:00Z`). ASIS CTF Finals is also traditionally **invitation-only** for teams that qualified via **ASIS CTF Quals 2026** (held August 29–30, 2026). Monitor https://asisctf.com/ and https://ctftime.org/event/3062/ for rescheduled dates and whether `GoodCryptographers` has a qualifying invitation/token or an open/unranked track.
 
 ## 1. Eligibility, Registration & Rules
 - [ ] Verify qualification/invitation status on https://asisctf.com/ and https://ctftime.org/event/3062/ (confirm whether registration is invite-only from ASIS CTF Quals 2026 or open to non-qualifiers).

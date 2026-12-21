@@ -1,7 +1,7 @@
 # BackdoorCTF 2026 — Preparation Checklist
 
-**Last Verified:** `2026-12-15T10:37:32Z` (`2026-12-15 16:07 IST / Asia/Kolkata`)  
-**Registration Status:** `Registered` (`eligibility_checked = Yes` for `GoodCryptographers`)
+**Last Verified:** `2026-12-21T07:00:47Z` (`2026-12-21 12:30:47 IST / Asia/Kolkata`)  
+**Registration / Outcome Status:** `Did not participate` (`eligibility_checked = Yes`; event window closed `2026-12-20T12:00:00Z`; `0` entries/placements recorded in `competitions/SCORECARD.md`)
 
 ## Event Summary
 - **Event:** BackdoorCTF 2026 (organized by InfoSecIITR, IIT Roorkee)

@@ -12,8 +12,8 @@
 
 | # | Event | Track | Start (UTC) | Start (IST / `Asia/Kolkata`) | End (UTC) | End (IST / `Asia/Kolkata`) | Duration | Weight | Mode / Access | Official & CTFtime Links |
 | ---: | :--- | :--- | :--- | :--- | :--- | :--- | ---: | ---: | :--- | :--- |
-| 1 | **GaianSpace Perihelion CTF 2027** | CTF | `2027-01-02T18:00:00Z` | `2027-01-02 23:30:00 IST` | `2027-01-03T18:00:00Z` | `2027-01-03 23:30:00 IST` | 24h | 25.00 | Team / Open | [CTFtime](https://ctftime.org/event/3492/) · [Portal](https://gaian.space/ctf) |
-| 2 | **UofTCTF 2027** | CTF / Cryptography | `2027-01-09T00:00:00Z` | `2027-01-09 05:30:00 IST` | `2027-01-11T00:00:00Z` | `2027-01-11 05:30:00 IST` | 48h | 50.00 | Team / Open | [CTFtime](https://ctftime.org/event/3508/) · [Portal](https://ctf.uoftctf.org/) |
+| 1 | **GaianSpace Perihelion CTF 2027** | CTF | `2027-01-02T18:00:00Z` | `2027-01-02 23:30:00 IST` | `2027-01-03T18:00:00Z` | `2027-01-03 23:30:00 IST` | 24h | 25.00 | Team (1–3 members) / Open | [CTFtime](https://ctftime.org/event/3492/) · [Portal](https://gaian.space/ctf) · [Prep](gaianspace-perihelion-2027-prep.md) |
+| 2 | **UofTCTF 2027** | CTF / Cryptography | `2027-01-09T00:00:00Z` | `2027-01-09 05:30:00 IST` | `2027-01-11T00:00:00Z` | `2027-01-11 05:30:00 IST` | 48h | 50.00 | Team / Open | [CTFtime](https://ctftime.org/event/3508/) · [Portal](https://ctf.uoftctf.org/) · [Prep](uoftctf-2027-prep.md) |
 | 3 | **Rawstrix CTF 2027** | CTF | `2027-01-26T04:30:00Z` | `2027-01-26 10:00:00 IST` | `2027-01-27T04:30:00Z` | `2027-01-27 10:00:00 IST` | 24h | — | Solo or Team (up to 4) / Open | [CTFtime](https://ctftime.org/event/3530/) · [Portal](https://rawstrix.com/ctf/) |
 | 4 | **BITSCTF 2027** | CTF / Cryptography | `2027-02-05T06:30:00Z` | `2027-02-05 12:00:00 IST` | `2027-02-07T06:30:00Z` | `2027-02-07 12:00:00 IST` | 48h | 28.32 | Team / Open | [CTFtime](https://ctftime.org/event/3533/) · [Portal](https://ctf.bitskrieg.in/) |
 | 5 | **LA CTF 2027** | Cryptography / CTF | `2027-02-20T02:00:00Z` | `2027-02-20 07:30:00 IST` | `2027-02-22T02:00:00Z` | `2027-02-22 07:30:00 IST` | 48h | 75.96 | Team / Open | [CTFtime](https://ctftime.org/event/3515/) · [Portal](https://lac.tf/) |
@@ -24,14 +24,16 @@
 ## 2. Event-by-Event Tracks, Focus & Operational Goals
 
 ### 1) GaianSpace Perihelion CTF 2027
+- **Prep Checklist:** [gaianspace-perihelion-2027-prep.md](gaianspace-perihelion-2027-prep.md)
 - **Window:** `2027-01-02T18:00:00Z` – `2027-01-03T18:00:00Z` (`2027-01-02 23:30 IST` – `2027-01-03 23:30 IST`, 24h)
-- **Weight & Format:** Weight `25.00`, Jeopardy (Online), Open, Team
+- **Weight & Format:** Weight `25.00`, Jeopardy (Online), Open, Team (**1–3 members**, solo or up to 2 teammates; unique individual accounts; no multi-team membership)
 - **Primary Divisions:** `GC-01` (Cryptography), `GC-02` (Web, Forensics, Rev/Pwn)
 - **Goals:**
   - Execute clean New Year kickoff workflow using `tools/ctf-automation/challenge_scaffold.py` and `forensic_parser.py` inside `private/competitions/gaianspace-perihelion-2027/`.
   - Capture early Jeopardy solves across Crypto/Web/Forensics and publish at least 1 post-embargo write-up via `writeups/TEMPLATE.md`.
 
 ### 2) UofTCTF 2027
+- **Prep Checklist:** [uoftctf-2027-prep.md](uoftctf-2027-prep.md)
 - **Window:** `2027-01-09T00:00:00Z` – `2027-01-11T00:00:00Z` (`2027-01-09 05:30 IST` – `2027-01-11 05:30 IST`, 48h)
 - **Weight & Format:** Weight `50.00`, Jeopardy (Online), Open, Team (`Days 16-30 target` in tracker)
 - **Primary Divisions:** `GC-01` (Cryptography), `GC-02` (Web, Pwn, Reversing, Forensics)
