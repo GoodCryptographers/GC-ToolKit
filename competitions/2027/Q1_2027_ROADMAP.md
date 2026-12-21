@@ -14,10 +14,10 @@
 | ---: | :--- | :--- | :--- | :--- | :--- | :--- | ---: | ---: | :--- | :--- |
 | 1 | **GaianSpace Perihelion CTF 2027** | CTF | `2027-01-02T18:00:00Z` | `2027-01-02 23:30:00 IST` | `2027-01-03T18:00:00Z` | `2027-01-03 23:30:00 IST` | 24h | 25.00 | Team (1–3 members) / Open | [CTFtime](https://ctftime.org/event/3492/) · [Portal](https://gaian.space/ctf) · [Prep](gaianspace-perihelion-2027-prep.md) |
 | 2 | **UofTCTF 2027** | CTF / Cryptography | `2027-01-09T00:00:00Z` | `2027-01-09 05:30:00 IST` | `2027-01-11T00:00:00Z` | `2027-01-11 05:30:00 IST` | 48h | 50.00 | Team / Open | [CTFtime](https://ctftime.org/event/3508/) · [Portal](https://ctf.uoftctf.org/) · [Prep](uoftctf-2027-prep.md) |
-| 3 | **Rawstrix CTF 2027** | CTF | `2027-01-26T04:30:00Z` | `2027-01-26 10:00:00 IST` | `2027-01-27T04:30:00Z` | `2027-01-27 10:00:00 IST` | 24h | — | Solo or Team (up to 4) / Open | [CTFtime](https://ctftime.org/event/3530/) · [Portal](https://rawstrix.com/ctf/) |
-| 4 | **BITSCTF 2027** | CTF / Cryptography | `2027-02-05T06:30:00Z` | `2027-02-05 12:00:00 IST` | `2027-02-07T06:30:00Z` | `2027-02-07 12:00:00 IST` | 48h | 28.32 | Team / Open | [CTFtime](https://ctftime.org/event/3533/) · [Portal](https://ctf.bitskrieg.in/) |
-| 5 | **LA CTF 2027** | Cryptography / CTF | `2027-02-20T02:00:00Z` | `2027-02-20 07:30:00 IST` | `2027-02-22T02:00:00Z` | `2027-02-22 07:30:00 IST` | 48h | 75.96 | Team / Open | [CTFtime](https://ctftime.org/event/3515/) · [Portal](https://lac.tf/) |
-| 6 | **EHAX CTF 2027** | AI Security / CTF / Cryptography | `2027-02-27T06:30:00Z` | `2027-02-27 12:00:00 IST` | `2027-02-28T18:30:00Z` | `2027-03-01 00:00:00 IST` | 36h | 31.47 | Team / Open | [CTFtime](https://ctftime.org/event/3522/) · [Portal](https://ctf.ehax.in/) |
+| 3 | **Rawstrix CTF 2027** | CTF | `2027-01-26T04:30:00Z` | `2027-01-26 10:00:00 IST` | `2027-01-27T04:30:00Z` | `2027-01-27 10:00:00 IST` | 24h | — | Solo or Team (up to 4) / Open | [CTFtime](https://ctftime.org/event/3530/) · [Portal](https://rawstrix.com/ctf/) · [Prep](rawstrix-ctf-2027-prep.md) |
+| 4 | **BITSCTF 2027** | CTF / Cryptography | `2027-02-05T06:30:00Z` | `2027-02-05 12:00:00 IST` | `2027-02-07T06:30:00Z` | `2027-02-07 12:00:00 IST` | 48h | 28.32 | Team / Open | [CTFtime](https://ctftime.org/event/3533/) · [Portal](https://ctf.bitskrieg.in/) · [Prep](bitsctf-2027-prep.md) |
+| 5 | **LA CTF 2027** | Cryptography / CTF | `2027-02-20T02:00:00Z` | `2027-02-20 07:30:00 IST` | `2027-02-22T02:00:00Z` | `2027-02-22 07:30:00 IST` | 48h | 75.96 | Team / Open | [CTFtime](https://ctftime.org/event/3515/) · [Portal](https://lac.tf/) · [Prep](la-ctf-2027-prep.md) |
+| 6 | **EHAX CTF 2027** | AI Security / CTF / Cryptography | `2027-02-27T06:30:00Z` | `2027-02-27 12:00:00 IST` | `2027-02-28T18:30:00Z` | `2027-03-01 00:00:00 IST` | 36h | 31.47 | Team / Open | [CTFtime](https://ctftime.org/event/3522/) · [Portal](https://ctf.ehax.in/) · [Prep](ehax-ctf-2027-prep.md) |
 
 ---
 
@@ -42,6 +42,7 @@
   - Prioritize Cryptography (`ctf_crypto_primitives.py`) and Web/Pwn playbook execution; target top-quartile scoreboard placement and 2+ post-event write-ups.
 
 ### 3) Rawstrix CTF 2027
+- **Prep Checklist:** [rawstrix-ctf-2027-prep.md](rawstrix-ctf-2027-prep.md)
 - **Window:** `2027-01-26T04:30:00Z` – `2027-01-27T04:30:00Z` (`2027-01-26 10:00 IST` – `2027-01-27 10:00 IST`, 24h)
 - **Weight & Format:** Weight unlisted/pending in tracker, Jeopardy (Online), Open, Solo or Team up to 4
 - **Primary Divisions:** `GC-02` (General CTF), `GC-01` (Crypto)
@@ -50,6 +51,7 @@
   - Benchmark 60-minute triage speed across Web, Forensics, OSINT, and Crypto categories.
 
 ### 4) BITSCTF 2027
+- **Prep Checklist:** [bitsctf-2027-prep.md](bitsctf-2027-prep.md)
 - **Window:** `2027-02-05T06:30:00Z` – `2027-02-07T06:30:00Z` (`2027-02-05 12:00 IST` – `2027-02-07 12:00 IST`, 48h)
 - **Weight & Format:** Weight `28.32`, Jeopardy (Online), Open, Team
 - **Primary Divisions:** `GC-01` (Cryptography), `GC-02` (Web, Pwn, Rev, Forensics, OSINT)
@@ -58,6 +60,7 @@
   - Stress-test updated playbooks (`FORENSICS_TRIAGE_PLAYBOOK.md`, `PWN_EXPLOIT_PLAYBOOK.md`, `OSINT_METHODOLOGY_PLAYBOOK.md`) and log any reusable script improvements.
 
 ### 5) LA CTF 2027
+- **Prep Checklist:** [la-ctf-2027-prep.md](la-ctf-2027-prep.md)
 - **Window:** `2027-02-20T02:00:00Z` – `2027-02-22T02:00:00Z` (`2027-02-20 07:30 IST` – `2027-02-22 07:30 IST`, 48h)
 - **Weight & Format:** Weight `75.96`, Jeopardy (Online), Open, Team (`Strong crypto & web tracks`)
 - **Primary Divisions:** `GC-01` (Cryptography), `GC-02` (Web, Pwn, Rev)
@@ -66,6 +69,7 @@
   - Target strong CTFtime points contribution and produce flagship crypto/web write-ups after embargo lifts.
 
 ### 6) EHAX CTF 2027
+- **Prep Checklist:** [ehax-ctf-2027-prep.md](ehax-ctf-2027-prep.md)
 - **Window:** `2027-02-27T06:30:00Z` – `2027-02-28T18:30:00Z` (`2027-02-27 12:00 IST` – `2027-03-01 00:00 IST`, 36h)
 - **Weight & Format:** Weight `31.47`, Jeopardy (Online), Open, Team (`Includes AI/ML security track`)
 - **Primary Divisions:** `GC-03` (AI Security), `GC-01` (Cryptography), `GC-02` (Web, Rev, Forensics)
@@ -81,3 +85,20 @@
 2. **T-24h Local Setup:** Verify `git status --ignored` keeps `private/` untracked; pre-scaffold initial challenge directories inside `private/competitions/<event-slug>/` via `tools/ctf-automation/challenge_scaffold.py`.
 3. **Rule Compliance:** Strictly follow organizer AI policies (offline/No-AI playbooks when AI is restricted), rate limits, and platform rules.
 4. **T+24h Wrap-Up:** Record final placement, score, and category solve counts in `competitions/COMPETITION_TRACKER.csv` and `competitions/SCORECARD.md`; publish permitted write-ups using `writeups/TEMPLATE.md` only after the organizer embargo ends.
+
+---
+
+## Local Pre-Scaffolded Starter Workspaces (Gitignored)
+
+Pre-scaffolded inside gitignored `private/competitions/` via `tools/ctf-automation/challenge_scaffold.py`:
+- `private/competitions/gaianspace-perihelion-2027/starter-crypto/` (`notes.md`, `artifacts/`, `scripts/`)
+- `private/competitions/gaianspace-perihelion-2027/starter-web/` (`notes.md`, `artifacts/`, `scripts/`)
+- `private/competitions/uoftctf-2027/starter-crypto/` (`notes.md`, `artifacts/`, `scripts/`)
+- `private/competitions/uoftctf-2027/starter-web/` (`notes.md`, `artifacts/`, `scripts/`)
+- `private/competitions/rawstrix-ctf-2027/starter-web/` (`notes.md`, `artifacts/`, `scripts/`)
+- `private/competitions/bitsctf-2027/starter-crypto/` (`notes.md`, `artifacts/`, `scripts/`)
+- `private/competitions/bitsctf-2027/starter-web/` (`notes.md`, `artifacts/`, `scripts/`)
+- `private/competitions/la-ctf-2027/starter-crypto/` (`notes.md`, `artifacts/`, `scripts/`)
+- `private/competitions/la-ctf-2027/starter-web/` (`notes.md`, `artifacts/`, `scripts/`)
+- `private/competitions/ehax-ctf-2027/starter-ai-security/` (`notes.md`, `artifacts/`, `scripts/`)
+- `private/competitions/ehax-ctf-2027/starter-crypto/` (`notes.md`, `artifacts/`, `scripts/`)

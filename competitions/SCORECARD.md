@@ -13,7 +13,7 @@
 | Official Placements | 0 | Final published scoreboard rank from a completed event (excludes practice badges) |
 | Solved Challenges | 0 | Verified solves recorded during official competition windows |
 | Published Write-ups | 0 | Rule-compliant write-ups published after permitted date using `writeups/TEMPLATE.md` |
-| Released Tools | 0 | Documented, tested original tools in `tools/` |
+| Released Tools | 6 | Documented, tested original tools in `tools/` |
 | Accepted Submissions | 0 | Accepted conference talks, papers, or peer-reviewed/juried competition reports |
 | Disclosed Findings | 0 | Authorized vulnerability reports resolved and cleared for public disclosure |
 | Prizes & Awards | 0 | Official monetary or non-monetary competition prizes |
@@ -40,7 +40,12 @@
 
 | Date | Tool | Division | Repository Path | Verification Status |
 | --- | --- | --- | --- | --- |
-| _None yet_ | — | — | — | — |
+| 2026-12-14 | `test_vector_harness.py` (NIST/RFC crypto test vector harness) | GC-01 | `tools/crypto-toolkit/test_vector_harness.py` | Verified in CI (stdlib-only, Python 3.9+) |
+| 2026-12-14 | `challenge_scaffold.py` (Local CTF challenge workspace scaffolder) | GC-02 | `tools/ctf-automation/challenge_scaffold.py` | Verified in CI (`tools/ctf-automation`, stdlib-only) |
+| 2026-12-14 | `forensic_parser.py` (Read-only artifact & ZIP safety triage parser) | GC-02 | `tools/ctf-automation/forensic_parser.py` | Verified in CI (`tools/ctf-automation`, hardened 2026-12-17) |
+| 2026-12-15 | `web_security_lab.py` (Synthetic web security lab) | GC-02 | `tools/security-labs/web_security_lab.py` | Verified in CI (`tools/security-labs`, stdlib-only) |
+| 2026-12-15 | `binary_bounds_lab.py` (Synthetic binary bounds lab) | GC-02 | `tools/security-labs/binary_bounds_lab.py` | Verified in CI (`tools/security-labs`, stdlib-only) |
+| 2026-12-17 | `wireshark_tail.py` (Live Wireshark metadata tailer) | GC-02 | `tools/wireshark-tail/wireshark_tail.py` | Verified in CI (`tools/wireshark-tail`, stdlib-only) |
 
 ## 5. Accepted Submissions (CFPs, Papers, Reports)
 
